@@ -8,28 +8,32 @@
     "downloadVideo": "Download Video",
     "downloadAudio": "Download Audio",
     "downloadConvert": "Download & Convert",
-    "convertLocal": "Convert Local File",
-    "extraOptions": "Extra Options",
-    "clipMedia": "Trim Video/Audio",
+    "convertLocal": "Convert a file",
+    "extraOptions": "Extra options",
+    "clipMedia": "Trim a clip",
     "mediaInfo": "Media Info",
     "settings": "Settings",
     "exit": "Exit",
-    "history": "Download history",
+    "history": "History",
     "gallery": "Gallery",
-    "player": "Player"
+    "player": "Player",
+    "files": "Files",
+    "direct": "Direct link"
   },
   "descriptions": {
     "downloadVideo": "Download video with quality choice",
     "downloadAudio": "Extract and download audio only",
-    "downloadConvert": "Download and convert to any format directly",
+    "downloadConvert": "Download straight into the format you choose",
     "convertLocal": "Convert existing media files or images",
-    "extraOptions": "Playlists, channels, direct links, complete package",
+    "extraOptions": "Playlists, channels, subtitles, thumbnails, complete package",
     "clipMedia": "Trim clip from URL or existing file",
-    "mediaInfo": "View video details before downloading",
+    "mediaInfo": "A clip’s details before you download it",
     "settings": "Language, save paths, updates, icon",
-    "history": "Every link tried — succeeded or failed — with its details and error",
-    "gallery": "What you downloaded, in your save folders",
-    "player": "Listen to what you downloaded"
+    "history": "Every link you tried, and its result",
+    "gallery": "The videos and audio you downloaded",
+    "player": "Listen to what you downloaded",
+    "files": "What you downloaded by direct link, sorted by type and extension",
+    "direct": "Any file by its link: document, archive or package"
   },
   "common": {
     "url": "Video or audio URL",
@@ -113,7 +117,8 @@
     "videoCodec": "Video codec",
     "audioCodec": "Audio codec",
     "convertingN": "Converting file {{current}} of {{total}}...",
-    "batchDone": "{{n}} files converted successfully"
+    "batchDone": "{{n}} files converted successfully",
+    "files": "files"
   },
   "extra": {
     "title": "Extra Download Options",
@@ -134,7 +139,8 @@
     "aria2cDesc": "aria2c — Fast, multi-connection downloads",
     "toolNotInstalled": "{{tool}} is not installed on your system",
     "installFromSettings": "It can be installed from Settings → Dependency Management",
-    "goToSettings": "Go to Settings"
+    "goToSettings": "Go to Settings",
+    "directMoved": "Moved to the “Files” section, with search and sorting"
   },
   "clip": {
     "title": "Trim Video/Audio",
@@ -319,7 +325,8 @@
     "copyUrl": "Copy link",
     "copyError": "Copy the error",
     "state_running": "running",
-    "state_cancelled": "interrupted"
+    "state_cancelled": "interrupted",
+    "kind_files": "Direct link"
   },
   "phase": {
     "downloading": "Downloading",
@@ -403,5 +410,41 @@
     "repo": "Source (GNU/Linux)",
     "repoPhone": "Source (Android)",
     "hashtags": "#GMD #GNUTUX #FreeSoftware #OpenSource #Linux #Downloader #ytdlp #GPLv3"
+  },
+  "files": {
+    "title": "Files",
+    "directUrl": "Direct file link",
+    "download": "Download",
+    "badUrl": "Invalid link: only http, https and ftp are accepted",
+    "folderFailed": "Could not create or access the save folder",
+    "search": "Search by name or link…",
+    "sortBy": "Sort by",
+    "sortDate": "Date",
+    "sortSize": "Size",
+    "sortName": "Name",
+    "ascending": "Ascending",
+    "descending": "Descending",
+    "groupByCategory": "Group by category",
+    "cat_all": "All",
+    "cat_documents": "Documents",
+    "cat_archives": "Archives",
+    "cat_images": "Images",
+    "cat_packages": "Apps & packages",
+    "cat_media": "Audio & video",
+    "cat_other": "Other",
+    "allExt": "All extensions",
+    "noExt": "No extension",
+    "open": "Open with default app",
+    "forget": "Remove from list",
+    "empty": "No files yet",
+    "emptyHint": "Paste a direct link to any file — a document, archive or package — and it shows up here once downloaded.",
+    "noMatch": "No file matches the search or filter",
+    "trashConfirm": "Move “{{name}}” to the trash?",
+    "forgetConfirm": "Remove “{{name}}” from the list? The file stays on disk."
+  },
+  "menuGroups": {
+    "download": "Download",
+    "library": "My library",
+    "tools": "Tools"
   }
 }

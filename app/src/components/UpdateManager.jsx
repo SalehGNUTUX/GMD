@@ -5,6 +5,7 @@ import {
   Download, RefreshCw, CheckCircle, AlertTriangle, XCircle,
   RotateCw, FolderOpen, Copy, ChevronDown, ChevronUp, Loader2
 } from 'lucide-react'
+import { readSettings } from '../settings'
 
 const fmtBytes = (n) => {
   if (!n && n !== 0) return '—'
@@ -15,7 +16,7 @@ const fmtBytes = (n) => {
 }
 
 export const readUpdatePrefs = () => {
-  const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+  const s = readSettings()
   return {
     autoCheck: s.autoCheckUpdates !== false,       // on unless turned off
     allowPrerelease: s.allowPrerelease === true,
@@ -24,7 +25,7 @@ export const readUpdatePrefs = () => {
 }
 
 const writeUpdatePrefs = (patch) => {
-  const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+  const s = readSettings()
   localStorage.setItem('gmd-settings', JSON.stringify({ ...s, ...patch }))
 }
 
@@ -98,9 +99,9 @@ function UpdateManager({ compact = false, onAvailable }) {
 
   useEffect(() => {
     window.electronAPI.updateChannel().then(setChannel)
-    window.electronAPI.onUpdateProgress(p => progressRef.current?.(p))
+    const off = window.electronAPI.onUpdateProgress(p => progressRef.current?.(p))
     progressRef.current = setProgress
-    return () => { progressRef.current = null }
+    return () => { progressRef.current = null; off?.() }
   }, [])
 
   const doCheck = async (silent = false) => {
@@ -304,7 +305,7 @@ function UpdateManager({ compact = false, onAvailable }) {
                   </button>
                   <button onClick={() => navigator.clipboard.writeText(manual.cmd || manual.file)}
                     className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5">
-                    <Copy className="w-3.5 h-3.5" />{t('about.copy')}
+                    <Copy className="w-3.5 h-3.5" />{t('common.copy')}
                   </button>
                 </div>
               </div>

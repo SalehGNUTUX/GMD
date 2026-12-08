@@ -8,6 +8,7 @@ import DownloadAudio from './components/DownloadAudio'
 import DownloadConvert from './components/DownloadConvert'
 import ConvertLocal from './components/ConvertLocal'
 import ExtraOptions from './components/ExtraOptions'
+import Files from './components/Files'
 import ClipMedia from './components/ClipMedia'
 import MediaInfo from './components/MediaInfo'
 import Gallery from './components/Gallery'
@@ -20,7 +21,8 @@ import ResultModal from './components/ResultModal'
 import { AlertTriangle, ArrowUpCircle, X, Loader2 } from 'lucide-react'
 import { readUpdatePrefs } from './components/UpdateManager'
 import { finishHistory, settleOrphans, startHistory } from './history'
-import { clearPosition, loadQueue, loadVolume, positionOf, savePosition, saveQueue, saveVolume } from './library'
+import { clearPosition, loadQueue, loadVolume, mediaUrl, positionOf, savePosition, saveQueue, saveVolume } from './library'
+import { readSettings } from './settings'
 
 /** حالةُ قسمٍ فارغة. الحقولُ كلُّها هنا كي لا يُنسى واحدٌ عندَ التصفير. */
 const EMPTY_SECTION = {
@@ -48,6 +50,21 @@ function readProgress(output, prev) {
     else if (line.includes('[download]')) next.phase = 'downloading'
     const item = line.match(/Downloading (?:item|video) (\d+) of (\d+)/)
     if (item) { next.item = +item[1]; next.itemCount = +item[2] }
+  }
+
+  // wget بنقاطِ «mega»: ‹الحجم›K ........ 45%  1.2M 10s
+  // و aria2c: [#2089b0 12MiB/100MiB(12%) CN:1 DL:1.2MiB ETA:1m2s]
+  // يُقرآنِ قبلَ yt-dlp لأنّ سطورَهما لا تحملُ وسمَ `[download]`.
+  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 10); i--) {
+    const aria = lines[i].match(/\((\d+)%\)(?:.*?DL:([\d.]+\w+))?(?:.*?ETA:(\w+))?/)
+    if (aria && /^\s*\[#/.test(lines[i])) {
+      return { ...next, phase: 'downloading', percent: +aria[1],
+               speed: aria[2] ? aria[2] + '/s' : next.speed, eta: aria[3] || null }
+    }
+    const wget = lines[i].match(/\.\s+(\d+)%\s+([\d.,]+[KMG]?)[\s=]+([\dhms.]+)\s*$/)
+    if (wget) {
+      return { ...next, phase: 'downloading', percent: +wget[1], speed: wget[2] + 'B/s', eta: wget[3] }
+    }
   }
 
   // نسبةُ yt-dlp: من آخرِ سطرِ تنزيلٍ لا من أوّلِه
@@ -98,6 +115,7 @@ function App() {
   const [sections, setSections] = useState({
     video: { ...EMPTY_SECTION },
     audio: { ...EMPTY_SECTION },
+    files: { url: '', savePath: '', tool: 'wget' },
   })
   const patchSection = (kind, p) =>
     setSections(s => ({ ...s, [kind]: { ...s[kind], ...p } }))
@@ -142,7 +160,7 @@ function App() {
     if (!saved?.queue?.length) return
     setQueue(saved.queue)
     setTrackIndex(Math.min(saved.index || 0, saved.queue.length - 1))
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     const roots = [...new Set([
       s.defaultPaths?.video, s.defaultPaths?.audio,
       s.lastSaveDirs?.video, s.lastSaveDirs?.audio,
@@ -162,7 +180,7 @@ function App() {
   useEffect(() => {
     const el = audioRef.current
     if (!el || !currentTrack) return
-    el.src = `media://${currentTrack.path}`
+    el.src = mediaUrl(currentTrack.path)
     el.volume = volume
     el.muted = muted
     el.load()
@@ -301,8 +319,10 @@ function App() {
     if (!autoCheck) return
     if (Date.now() - lastCheck < 6 * 60 * 60 * 1000) return
     const timer = setTimeout(async () => {
-      const res = await window.electronAPI.updateCheck({ allowPrerelease })
-      const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+      // فحصٌ صامت: شبكةٌ مقطوعةٌ أو خطأٌ في main لا يُرمى رفضاً بلا معالِج
+      const res = await window.electronAPI.updateCheck({ allowPrerelease }).catch(() => null)
+      if (!res) return
+      const s = readSettings()
       localStorage.setItem('gmd-settings', JSON.stringify({ ...s, lastUpdateCheck: Date.now() }))
       if (res.ok && res.updateAvailable) setUpdateInfo(res)
     }, 3000)   // let the window settle first
@@ -311,7 +331,7 @@ function App() {
 
   // Apply saved font on mount
   useEffect(() => {
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     document.documentElement.setAttribute('data-font', s.fontFamily || 'noto')
   }, [])
 
@@ -440,7 +460,8 @@ function App() {
     setRetryUrl({ url: entry.url, at: Date.now() })
     setCurrentView(entry.kind === 'audio' ? 'audio'
                  : entry.kind === 'convert' ? 'smart'
-                 : entry.kind === 'extra' ? 'extra' : 'video')
+                 : entry.kind === 'extra' ? 'extra'
+                 : entry.kind === 'files' ? 'files' : 'video')
   }
 
   const handleExit = () => {
@@ -461,9 +482,14 @@ function App() {
       case 'audio': return <DownloadAudio {...props}
         section={sections.audio} patch={p => patchSection('audio', p)}
         job={jobs.audio} onCancel={() => cancelJob('audio')} />
-      case 'smart': return <DownloadConvert {...props} />
+      case 'smart': return <DownloadConvert {...props}
+        job={jobs.convert} onCancel={() => cancelJob('convert')} />
       case 'convert': return <ConvertLocal {...props} />
-      case 'extra': return <ExtraOptions {...props} />
+      case 'extra': return <ExtraOptions {...props}
+        job={jobs.extra} onCancel={() => cancelJob('extra')} />
+      case 'files': return <Files {...props}
+        section={sections.files} patch={p => patchSection('files', p)}
+        job={jobs.files} onCancel={() => cancelJob('files')} />
       case 'clip': return <ClipMedia {...props} presetFile={clipFile} />
       case 'gallery': return <Gallery setCurrentView={setCurrentView}
         onPlay={startQueue}
@@ -596,7 +622,8 @@ function App() {
             className="fixed bottom-0 inset-x-0 z-30 border-t border-dark-700/60 bg-dark-900/95 backdrop-blur px-4 py-2 flex flex-wrap items-center gap-3"
           >
             {Object.entries(jobs).filter(([k]) => k !== 'local').map(([kind, job]) => (
-              <button key={kind} onClick={() => setCurrentView(kind)}
+              // مفتاحُ المهمّةِ نوعُها في السجلّ، و«تنزيلٌ وتحويل» شاشتُه `smart`
+              <button key={kind} onClick={() => setCurrentView(kind === 'convert' ? 'smart' : kind)}
                 className="flex items-center gap-2 text-sm rounded-lg px-3 py-1.5 bg-dark-800/70 hover:bg-dark-700/70 transition-colors">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-gmd-400" />
                 <span className="font-medium">{job.title}</span>

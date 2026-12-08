@@ -1,4 +1,6 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, Menu } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, Menu, net } = require('electron')
+const { pathToFileURL } = require('url')
+const { Readable } = require('stream')
 const path = require('path')
 const { spawn, execFile } = require('child_process')
 const fs = require('fs')
@@ -8,13 +10,27 @@ const updater = require('./updater')
 // Must be called before app is ready
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app',   privileges: { secure: true, standard: true, supportFetchAPI: true } },
-  { scheme: 'media', privileges: { secure: true, bypassCSP: true, stream: true, supportFetchAPI: true } }
+  { scheme: 'media', privileges: { secure: true, bypassCSP: true, stream: true, supportFetchAPI: true, corsEnabled: true } }
 ])
 
 const isDev = !app.isPackaged
+// الفحوصُ تعملُ في مجلَّدِ بياناتٍ معزول — في شجرةِ التطويرِ وحدَها
+if (isDev && process.env.GMD_USER_DATA) app.setPath('userData', process.env.GMD_USER_DATA)
+// ونافذةُ الفحصِ لا يراها أحد، وChromium الحديثُ يُبطِئُ رسمَ النافذةِ المحجوبة،
+// فيتأخّرُ انتقالُ الشاشاتِ المتحرِّكُ ثوانيَ وتسقطُ فحوصُ التنقّلِ بلا عطب
+if (isDev && process.env.GMD_USER_DATA) {
+  app.commandLine.appendSwitch('disable-renderer-backgrounding')
+  app.commandLine.appendSwitch('disable-backgrounding-occluded-windows')
+  app.commandLine.appendSwitch('disable-background-timer-throttling')
+}
 const BIN_DIR = path.join(os.homedir(), '.local', 'bin')
 const YTDLP = path.join(BIN_DIR, 'yt-dlp')
 const LOG_FILE = path.join(os.homedir(), '.config', 'gmd-gui', 'gmd.log')
+/** ما يقبلُ `run-command` تشغيلَه، لا غير. */
+const ALLOWED_BINS = new Set([YTDLP, 'ffmpeg', 'wget', 'aria2c'])
+// فحوصُ `test/smoke.js` تختبرُ منطقَ المتتابعةِ والإلغاءِ بـ`sh` — في شجرةِ التطويرِ
+// وبمتغيّرٍ صريحٍ وحدَهما، فالحزمةُ المبنيّةُ لا تقبلُه مهما كانت البيئة.
+if (!app.isPackaged && process.env.GMD_TEST_ALLOW_SH === '1') ALLOWED_BINS.add('sh')
 
 let mainWindow
 
@@ -39,10 +55,13 @@ function killJob(job) {
   job.cancelled = true
   const child = job.child
   if (!child) return true
-  try {
-    child.kill('SIGTERM')
-    setTimeout(() => { try { child.kill('SIGKILL') } catch {} }, 2000)
-  } catch {}
+  // الإشارةُ لمجموعةِ العمليّةِ كلِّها لا لها وحدَها: yt-dlp يُطلِقُ ffmpeg للدمجِ
+  // والاقتصاص، وقتلُ الأبِ وحدَه كانَ يتركُ ffmpeg يتيماً يكتبُ على القرص.
+  const signal = sig => {
+    try { process.kill(-child.pid, sig) } catch { try { child.kill(sig) } catch {} }
+  }
+  signal('SIGTERM')
+  setTimeout(() => signal('SIGKILL'), 2000).unref?.()
   return true
 }
 
@@ -52,6 +71,10 @@ function killJob(job) {
  * المستخدم في الغالب. والبديل تمرير كلّ نصّ عبر IPC لأجل نافذتَي حوار.
  */
 function t(ar, en) {
+  // لغةُ الواجهةِ تصلُ بنداءِ `set-language` منذ أوّلِ تركيب؛ ولغةُ النظامِ احتياطٌ
+  // لما قبلَ ذلك. وكانت لغةُ النظامِ وحدَها، فمن اختارَ الإنجليزيّةَ على نظامٍ
+  // عربيٍّ رأى حوارَ الإغلاقِ بالعربيّة.
+  if (languageSynced) return appLanguage === 'ar' ? ar : en
   const locale = (app.getLocale() || '').toLowerCase()
   return locale.startsWith('ar') ? ar : en
 }
@@ -67,6 +90,7 @@ function remember(paths) {
   return paths
 }
 let appLanguage = 'ar'   // kept in sync via 'set-language' IPC
+let languageSynced = false
 
 function ensureDir(dir) {
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true })
@@ -121,6 +145,15 @@ function createWindow() {
 
   mainWindow.once('ready-to-show', () => mainWindow.show())
 
+  // النافذةُ لا تغادرُ واجهتَها ولا تفتحُ نوافذَ: ملفٌّ يُسحَبُ إليها كانَ يُستبدَلُ
+  // بالواجهةِ فيرثُ `electronAPI` كلَّه، ورابطٌ بنقرةٍ وسطى كانَ يفتحُ نافذةَ
+  // Electron بالصلاحيّاتِ نفسِها. والروابطُ الخارجيّةُ تُسلَّمُ للمتصفّح.
+  mainWindow.webContents.on('will-navigate', e => e.preventDefault())
+  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+
   // إغلاق النافذة وتنزيلٌ جارٍ يقتل العمليّة الابنة فيضيع ما نزل. وخلافاً لنسخة
   // الهاتف لا خدمة تُكمل هنا، فالسؤال قبل الإغلاق هو كلّ ما يمنع الضياع.
   mainWindow.on('close', event => {
@@ -164,27 +197,86 @@ function createWindow() {
 
 // Register 'app://' protocol before window creation to bypass ASAR file:// restriction in Electron v28+
 // With standard: true, URLs are parsed as app://hostname/pathname — use 'localhost' as host
+/** أنواعُ ما يُخدَمُ بـmedia:// — والمجهولُ ثنائيٌّ عامّ. */
+const MIME = {
+  '.mp4': 'video/mp4', '.m4v': 'video/mp4', '.mkv': 'video/x-matroska', '.webm': 'video/webm',
+  '.mov': 'video/quicktime', '.avi': 'video/x-msvideo', '.ts': 'video/mp2t', '.flv': 'video/x-flv',
+  '.mp3': 'audio/mpeg', '.m4a': 'audio/mp4', '.aac': 'audio/aac', '.opus': 'audio/ogg',
+  '.ogg': 'audio/ogg', '.oga': 'audio/ogg', '.flac': 'audio/flac', '.wav': 'audio/wav',
+  '.pdf': 'application/pdf', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
+  '.webp': 'image/webp', '.gif': 'image/gif', '.txt': 'text/plain; charset=utf-8',
+}
+
+/**
+ * ملفٌّ محلّيٌّ استجابةً، بمدىً إن طُلِب.
+ *
+ * ‏`net.fetch` على `file://` يقصُّ الجسمَ بحسبِ `Range` لكنّه يُعيدُه بالرمزِ 200 بلا
+ * `Content-Range`، والمشغّلُ يحتاجُ 206 والترويسةَ كي يقفزَ إلى موضعٍ في المقطع —
+ * وهو ما يفعلُه عندَ كلِّ تقديمٍ وعندَ استئنافِ الاستماعِ من موضعِه المحفوظ.
+ */
+function serveFile(file, range) {
+  let st
+  try { st = fs.statSync(file) } catch (e) { return Response.error() }
+  const size = st.size
+  // صفحتُنا وحدَها تقرأُ الاستجابةَ بـfetch(): ‏`app://localhost` في الحزمة، وخادمُ
+  // Vite في التطوير. وعنصرُ `<audio>` لا يحتاجُ هذه الترويسة.
+  const headers = {
+    'Content-Type': MIME[path.extname(file).toLowerCase()] || 'application/octet-stream',
+    'Accept-Ranges': 'bytes',
+    'Access-Control-Allow-Origin': isDev ? 'http://localhost:5173' : 'app://localhost',
+  }
+  const m = /^bytes=(\d*)-(\d*)$/.exec(String(range || '').trim())
+  if (m && (m[1] || m[2])) {
+    let start, end
+    if (m[1]) { start = +m[1]; end = m[2] ? Math.min(+m[2], size - 1) : size - 1 }
+    else { start = Math.max(0, size - +m[2]); end = size - 1 }   // bytes=-N: آخرُ N بايت
+    if (start > end || start >= size) {
+      return new Response(null, { status: 416, headers: { ...headers, 'Content-Range': `bytes */${size}` } })
+    }
+    const body = Readable.toWeb(fs.createReadStream(file, { start, end }))
+    return new Response(body, { status: 206, headers: {
+      ...headers, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1),
+    } })
+  }
+  const body = Readable.toWeb(fs.createReadStream(file))
+  return new Response(body, { status: 200, headers: { ...headers, 'Content-Length': String(size) } })
+}
+
 app.whenReady().then(() => {
-  protocol.registerFileProtocol('app', (request, callback) => {
+  // ‏`protocol.handle` بدلَ `registerFileProtocol` المهجورِ منذ Electron 25: المعالجُ
+  // يُعيدُ استجابةً يجلبُها `net.fetch` من `file://`، وهذا يُمرِّرُ ترويسةَ `Range`
+  // فيبقى التقديمُ والتأخيرُ في المشغّلِ يعمل. والرفضُ `Response.error()` — خطأُ
+  // شبكةٍ لا رمزُ حالة — كما كانَ `ERR_ACCESS_DENIED` قبلَه.
+  protocol.handle('app', request => {
     const { pathname } = new URL(request.url)
     const filePath = pathname === '/' ? 'index.html' : pathname.slice(1)
-    callback({ path: path.normalize(path.join(__dirname, '../dist', decodeURIComponent(filePath))) })
+    // `%2F..` يعبرُ تطبيعَ العنوانِ ثمّ يصيرُ `../` بعدَ فكِّه، فيُقيَّدُ الناتجُ بـ dist
+    const base = path.join(__dirname, '../dist')
+    let target
+    try { target = path.resolve(base, decodeURIComponent(filePath)) } catch { target = null }
+    if (!target || !target.startsWith(base + path.sep)) return Response.error()
+    return net.fetch(pathToFileURL(target).toString())
   })
 
   // Serve local files for the in-app preview player — restricted to files the
   // user picked through our dialogs (see pickedFiles).
-  protocol.registerFileProtocol('media', (request, callback) => {
-    const requested = path.resolve(decodeURIComponent(request.url.slice('media://'.length)))
+  protocol.handle('media', request => {
+    let requested
+    // `%` في اسمِ ملفٍّ غيرِ مُرمَّزٍ كانَ يرمي هنا فلا يكتملُ الطلبُ أبداً
+    try { requested = path.resolve(decodeURIComponent(request.url.slice('media://'.length))) }
+    catch { return Response.error() }
     if (!pickedFiles.has(requested)) {
       log(`media:// denied for un-picked path: ${requested}`)
-      callback({ error: -10 })   // net::ERR_ACCESS_DENIED
-      return
+      return Response.error()
     }
-    callback({ path: requested })
+    return serveFile(requested, request.headers.get('range'))
   })
 
   createWindow()
 })
+
+// ما بقيَ يعملُ عندَ الخروجِ — من أيِّ طريق، تحديثاً كانَ أو إزالة — يُقتَلُ بمجموعتِه
+app.on('before-quit', () => { jobs.forEach(killJob) })
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
@@ -199,14 +291,25 @@ ipcMain.handle('maximize', () => {
 ipcMain.handle('close', () => mainWindow?.close())
 
 // ── Open external link ───────────────────────────────────────────────────────
-ipcMain.handle('open-external', (event, url) => shell.openExternal(url))
+ipcMain.handle('open-external', (event, url) => {
+  // المتصفّحُ وحدَه: `file:` أو مخطَّطٌ مسجَّلٌ لتطبيقٍ آخرَ يصلُ من خرجِ yt-dlp أو من الحقل
+  try {
+    const u = new URL(String(url))
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
+  } catch { return false }
+  return shell.openExternal(String(url))
+})
 
 // ── File / folder dialogs ────────────────────────────────────────────────────
 ipcMain.handle('select-folder', async () => {
   return showDialog(() => dialog.showOpenDialog(mainWindow, {
     properties: ['openDirectory'],
     defaultPath: path.join(os.homedir(), 'Downloads')
-  })).then(result => result.canceled ? null : result.filePaths[0])
+  })).then(result => {
+    if (result.canceled) return null
+    allowRoot(result.filePaths[0])
+    return result.filePaths[0]
+  })
 })
 
 ipcMain.handle('select-file', async () => {
@@ -239,7 +342,12 @@ ipcMain.handle('select-multiple-files', async () => {
   })).then(result => result.canceled ? [] : remember(result.filePaths))
 })
 
-ipcMain.handle('open-folder', async (event, folderPath) => shell.openPath(folderPath))
+ipcMain.handle('open-folder', async (event, folderPath) => {
+  // مجلَّدٌ لا غير: `openPath` على ملفٍّ تنفيذيٍّ أو `.desktop` يُشغِّلُه
+  try { if (!fs.statSync(String(folderPath)).isDirectory()) return 'not-a-directory' }
+  catch (e) { return e.message }
+  return shell.openPath(String(folderPath))
+})
 
 // ── Dependency checks ────────────────────────────────────────────────────────
 ipcMain.handle('check-ytdlp', async () =>
@@ -321,14 +429,19 @@ const YTDLP_URL = 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-
 ipcMain.handle('install-ytdlp', async () => {
   ensureDir(BIN_DIR)
   return new Promise(resolve => {
-    execFile('curl', ['-fsSL', YTDLP_URL, '-o', YTDLP], { timeout: 300000 }, error => {
+    // يُنزَّلُ بجانبِه ثمّ يُنقَلُ مكانَه: انقطاعٌ في منتصفِه كانَ يتركُ ملفّاً مبتوراً
+    // يراه فحصُ التثبيتِ موجوداً فيفشلُ كلُّ تنزيلٍ بعدَه بلا سببٍ ظاهر.
+    const part = YTDLP + '.part'
+    execFile('curl', ['-fsSL', '--proto', '=https', YTDLP_URL, '-o', part], { timeout: 300000 }, error => {
       if (error) {
         log(`yt-dlp install error: ${error.message}`)
+        try { fs.unlinkSync(part) } catch (e) {}
         resolve({ success: false, error: error.message })
         return
       }
       try {
-        fs.chmodSync(YTDLP, 0o755)
+        fs.chmodSync(part, 0o755)
+        fs.renameSync(part, YTDLP)
         resolve({ success: true })
       } catch (e) {
         log(`yt-dlp chmod error: ${e.message}`)
@@ -388,6 +501,13 @@ ipcMain.handle('run-command', async (event, { jobs: list0, title, jobId }) => {
     for (let i = 0; i < list.length; i++) {
       if (job.cancelled) break
       const { bin, args, outFile } = list[i]
+      // المُصيِّرُ لا يُشغِّلُ إلّا أدواتِنا: نداءٌ يقبلُ أيَّ برنامجٍ بابٌ مفتوحٌ لكلِّ
+      // من وصلَ إلى الصفحة — صفحةٌ سُحِبت إلى النافذةِ أو ثغرةٌ في محرِّكِ العرض.
+      if (!ALLOWED_BINS.has(bin)) {
+        send(`[gmd] refused to run: ${bin}\n`, 'stderr', i)
+        failed = true
+        break
+      }
       const argv = Array.isArray(args) ? args.map(String) : []
       log(`Running ${id} [${i + 1}/${list.length}]: ${bin} ${JSON.stringify(argv)}`)
 
@@ -401,7 +521,8 @@ ipcMain.handle('run-command', async (event, { jobs: list0, title, jobId }) => {
         }
         let child
         try {
-          child = spawn(bin, argv)
+          // `detached` يجعلُها رأسَ مجموعةٍ فيُقتَلُ معها ما تُطلِقُه — انظر `killJob`
+          child = spawn(bin, argv, { detached: true })
         } catch (e) {
           send(`[gmd] ${e.message}\n`, 'stderr', i)
           finish(127)
@@ -522,6 +643,45 @@ const AUDIO_EXT = new Set(['.mp3', '.m4a', '.opus', '.flac', '.wav', '.ogg', '.o
 
 const COVER_DIR = () => path.join(app.getPath('userData'), 'covers')
 
+/**
+ * المجلَّداتُ التي يجوزُ للمعرضِ أن يقرأَها: ما اختارَه المستخدمُ بنافذةِ اختيارِ
+ * المجلَّدِ لا غير، محفوظةً بينَ الجلسات.
+ *
+ * كانَ `gallery-list` يقرأُ أيَّ جذرٍ يُرسَلُ إليه، وكلُّ ملفِّ وسائطَ تحتَه يصيرُ
+ * مقروءاً لـ`media://` وقابلاً للحذفِ بـ`gallery-trash` — فنداءٌ واحدٌ بـ`/`
+ * يفتحُ القرصَ كلَّه. وأوّلُ تشغيلٍ بعدَ هذا التعديلِ يقبلُ ما في إعداداتِ المستخدمِ
+ * مرّةً واحدة، وإلّا فرغَ معرضُ كلِّ من حدّثَ البرنامج.
+ */
+const ROOTS_DB = () => path.join(app.getPath('userData'), 'gallery-roots.json')
+
+function loadRoots() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(ROOTS_DB(), 'utf8'))
+    return Array.isArray(raw) ? raw.filter(r => typeof r === 'string') : []
+  } catch (e) { return null }   // null: لا ملفَّ بعد — أوّلُ تشغيل
+}
+
+/** جذرٌ واسعٌ كهذا ليس مجلَّدَ حفظٍ بل القرصُ نفسُه أو أعلاه. */
+function tooBroad(dir) {
+  return dir === path.parse(dir).root || path.dirname(dir) === path.parse(dir).root
+}
+
+function allowRoot(dir) {
+  if (!dir) return
+  const resolved = path.resolve(String(dir))
+  if (tooBroad(resolved)) return
+  const roots = loadRoots() || []
+  if (roots.includes(resolved)) return
+  try {
+    ensureDir(path.dirname(ROOTS_DB()))
+    fs.writeFileSync(ROOTS_DB(), JSON.stringify([...roots, resolved].slice(-200)))
+  } catch (e) { log(`roots write error: ${e.message}`) }
+}
+
+function isAllowedRoot(dir, roots) {
+  return roots.some(r => dir === r || dir.startsWith(r + path.sep))
+}
+
 function scanDir(dir, folder, out, depth) {
   let entries
   try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { return }
@@ -553,12 +713,30 @@ function scanDir(dir, folder, out, depth) {
 ipcMain.handle('gallery-list', async (event, roots) => {
   const seen = new Set()
   const out = []
+  let allowed = loadRoots()
+  if (allowed === null) {
+    // أوّلُ تشغيل: ما في الإعداداتِ اختارَه المستخدمُ في إصدارٍ سابق
+    // والملفُّ يُكتَبُ ولو فارغاً، كي لا يتكرّرَ هذا القبولُ في كلِّ جلسة
+    try { ensureDir(path.dirname(ROOTS_DB())); fs.writeFileSync(ROOTS_DB(), '[]') } catch (e) {}
+    for (const r of [].concat(roots || [])) if (r) allowRoot(r)
+    allowed = loadRoots() || []
+  }
   for (const root of [].concat(roots || [])) {
     if (!root) continue
     const resolved = path.resolve(String(root))
+    if (tooBroad(resolved) || !isAllowedRoot(resolved, allowed)) {
+      log(`gallery-list: refused root not chosen by the user: ${resolved}`)
+      continue
+    }
     if (seen.has(resolved) || !fs.existsSync(resolved)) continue
     seen.add(resolved)
     scanDir(resolved, null, out, 3)
+  }
+  // جذرانِ متداخلانِ (`~/Videos` و`~/Videos/GMD`) كانا يُدرجانِ الملفَّ مرّتين
+  const unique = new Set()
+  for (let i = out.length - 1; i >= 0; i--) {
+    if (unique.has(out[i].path)) out.splice(i, 1)
+    else unique.add(out[i].path)
   }
   // ما في المعرضِ مقروءٌ للمشغّلِ الداخليّ: `media://` لا يخدمُ إلّا ما اختارَه
   // المستخدم، ومجلَّدُ الحفظِ اختيارُه
@@ -640,6 +818,152 @@ ipcMain.handle('gallery-open', async (event, filePath) => {
   if (!pickedFiles.has(target)) return false
   const err = await shell.openPath(target)
   return !err
+})
+
+// ── قسمُ الملفّات: ما نُزِّلَ برابطٍ مباشر ────────────────────────────────────
+//
+// المعرضُ للمرئيِّ والصوتيِّ وحدَهما، وما يُنزَّلُ برابطٍ مباشرٍ قد يكونُ أيَّ
+// شيء — مستنداً أو أرشيفاً أو حزمة. ولا يُقرَأُ مجلَّدُ الحفظِ كلُّه كما يفعلُ
+// المعرض: مجلَّدُ التنزيلاتِ عندَ أكثرِ الناسِ هو `~/Downloads` نفسُه، فيصيرُ
+// القسمُ مستكشفاً لكلِّ ما فيه. بل يُكتَبُ **سجلٌّ بما أنتجَه التنزيلُ فعلاً**:
+// صورةٌ لمجلَّدِ الحفظِ قبلَ البدء، ثمّ يُقارَنُ بها بعدَ النجاح، فما جدَّ أو تغيّرَ
+// هو الملفّ. واسمُ الملفِّ لا يُعرَفُ قبلَ التنزيل — يقرّرُه الخادمُ بإعادةِ توجيهٍ
+// أو بترويسةِ `Content-Disposition` — فالمقارنةُ هي الطريقُ الوحيدُ الصادق.
+//
+// والسجلُّ في عمليّةِ main لا في `localStorage`: ما فيه يصيرُ مقروءاً لـ`media://`
+// وقابلاً للحذف، فلو كتبَه المُصيِّرُ لأمكنَ أن يُدسَّ فيه أيُّ مسار.
+const FILES_DB = () => path.join(app.getPath('userData'), 'direct-files.json')
+/** ما يتركُه أداتا التنزيلِ أثناءَ العمل ولا يُعدُّ ملفّاً منزَّلاً. */
+const PARTIAL_EXT = new Set(['.aria2', '.part', '.tmp', '.crdownload'])
+const fileSnapshots = new Map()
+
+function loadFilesDb() {
+  try {
+    const raw = JSON.parse(fs.readFileSync(FILES_DB(), 'utf8'))
+    return Array.isArray(raw) ? raw.filter(e => e && typeof e.path === 'string') : []
+  } catch (e) { return [] }
+}
+
+function saveFilesDb(list) {
+  try {
+    ensureDir(path.dirname(FILES_DB()))
+    const tmp = FILES_DB() + '.tmp'
+    fs.writeFileSync(tmp, JSON.stringify(list.slice(0, 5000)))
+    fs.renameSync(tmp, FILES_DB())
+  } catch (e) { log(`files db write error: ${e.message}`) }
+}
+
+/** ملفّاتُ المستوى الأعلى في المجلَّدِ بحجمِها وزمنِها؛ الأداتانِ لا تكتبانِ أعمق. */
+function snapshotDir(dir) {
+  const map = new Map()
+  let entries
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { return map }
+  for (const entry of entries) {
+    if (!entry.isFile()) continue
+    try {
+      const st = fs.statSync(path.join(dir, entry.name))
+      map.set(entry.name, `${st.size}:${Math.floor(st.mtimeMs)}`)
+    } catch (e) {}
+  }
+  return map
+}
+
+ipcMain.handle('files-begin', async (event, dir) => {
+  const target = path.resolve(String(dir || ''))
+  // المجلَّدُ الافتراضيُّ `~/Downloads/GMD` قد لا يكونُ موجوداً في أوّلِ تنزيل
+  try { ensureDir(target); if (!fs.statSync(target).isDirectory()) return null } catch (e) { return null }
+  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
+  fileSnapshots.set(token, { dir: target, before: snapshotDir(target) })
+  return token
+})
+
+/** يُختَمُ التنزيلُ: ما جدَّ في المجلَّدِ يُكتَبُ في السجلّ إن نجح، ويُهمَلُ إن فشل. */
+ipcMain.handle('files-finish', async (event, { token, url, success } = {}) => {
+  const snap = fileSnapshots.get(String(token))
+  fileSnapshots.delete(String(token))
+  if (!snap || !success) return []
+  const after = snapshotDir(snap.dir)
+  const found = []
+  for (const [name, sig] of after) {
+    if (snap.before.get(name) === sig) continue
+    if (PARTIAL_EXT.has(path.extname(name).toLowerCase())) continue
+    // ملفُّ تحكُّمِ aria2c لاسمٍ ما يعني أنّ ذلك الاسمَ لم يكتمل
+    if (after.has(name + '.aria2')) continue
+    found.push(path.join(snap.dir, name))
+  }
+  if (!found.length) return []
+  const at = Date.now()
+  const db = loadFilesDb().filter(e => !found.includes(e.path))
+  saveFilesDb([...found.map(p => ({ path: p, url: String(url || ''), at })), ...db])
+  remember(found)
+  return found
+})
+
+/** ما في السجلِّ وما زالَ على القرص؛ والمحذوفُ خارجَ البرنامجِ يسقطُ منه. */
+ipcMain.handle('files-list', async () => {
+  const db = loadFilesDb()
+  const out = []
+  const kept = []
+  for (const e of db) {
+    let st
+    try { st = fs.statSync(e.path) } catch (err) { continue }
+    if (!st.isFile()) continue
+    kept.push(e)
+    out.push({
+      path: e.path,
+      name: path.basename(e.path),
+      dir: path.dirname(e.path),
+      url: e.url || '',
+      at: e.at || 0,
+      size: st.size,
+      mtime: Math.floor(st.mtimeMs),
+    })
+  }
+  if (kept.length !== db.length) saveFilesDb(kept)
+  remember(out.map(e => e.path))
+  return out
+})
+
+/** حذفٌ إلى المهملات، مقصورٌ على ما في السجلّ. */
+ipcMain.handle('files-trash', async (event, paths) => {
+  const list = [].concat(paths || []).map(p => path.resolve(String(p)))
+  const db = loadFilesDb()
+  const known = new Set(db.map(e => e.path))
+  const gone = []
+  let message = null
+  for (const target of list) {
+    if (!known.has(target)) continue
+    try { await shell.trashItem(target); gone.push(target); pickedFiles.delete(target) }
+    catch (e) { message = e.message || String(e) }
+  }
+  if (gone.length) saveFilesDb(db.filter(e => !gone.includes(e.path)))
+  return { count: gone.length, error: gone.length === list.length ? null : message }
+})
+
+/** يُسقِطُ مداخلَ من القسمِ ويتركُ ملفّاتِها على القرص. */
+ipcMain.handle('files-forget', async (event, paths) => {
+  const drop = new Set([].concat(paths || []).map(p => path.resolve(String(p))))
+  const db = loadFilesDb()
+  saveFilesDb(db.filter(e => !drop.has(e.path)))
+  return true
+})
+
+// ── اسمُ خرجٍ لا يدهسُ ملفّاً قائماً ──────────────────────────────────────────
+//
+// التحويلُ والقصُّ يكتبانِ بـ`-y`، فتحويلُ `a.mkv` إلى mp4 كانَ يمحو `a.mp4` القائمَ
+// بلا سؤال — وقد يكونُ هو الأصلَ نفسَه. فيُضافُ ` (1)` و` (2)` حتّى يخلو الاسم.
+// و[reserved] أسماءٌ حجزَتها مهامُّ الدفعةِ نفسِها قبلَ أن تُكتَب.
+ipcMain.handle('unique-path', async (event, wanted, reserved) => {
+  const target = path.resolve(String(wanted || ''))
+  const taken = new Set([].concat(reserved || []).map(p => path.resolve(String(p))))
+  const ext = path.extname(target)
+  const stem = target.slice(0, target.length - ext.length)
+  let candidate = target
+  for (let i = 1; fs.existsSync(candidate) || taken.has(candidate); i++) {
+    candidate = `${stem} (${i})${ext}`
+    if (i > 9999) break
+  }
+  return candidate
 })
 
 // ── Media info (online) ──────────────────────────────────────────────────────
@@ -745,13 +1069,16 @@ ipcMain.handle('uninstall', async () => {
     path.join(os.homedir(), '.local', 'share', 'applications', 'gmd.desktop'),
     path.join(os.homedir(), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps', 'gmd.png'),
   ]
+  // مهمّةٌ جاريةٌ تستعملُ yt-dlp الذي سيُحذَف: تُوقَفُ أوّلاً لا تُترَكُ يتيمة
+  jobs.forEach(killJob)
+  closeConfirmed = true
   toRemove.forEach(f => { try { fs.unlinkSync(f) } catch(e) {} })
   app.quit()
   return true
 })
 
 // ── Language sync (for native context menu) ───────────────────────────────────
-ipcMain.on('set-language', (event, lang) => { appLanguage = lang })
+ipcMain.on('set-language', (event, lang) => { appLanguage = String(lang || 'ar'); languageSynced = true })
 
 // ── App self-update ──────────────────────────────────────────────────────────
 ipcMain.handle('update-check', async (event, opts) => {

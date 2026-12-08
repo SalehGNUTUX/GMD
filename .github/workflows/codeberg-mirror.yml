@@ -21,7 +21,7 @@ jobs:
       # fetch-depth: 0 يجلب كلّ الفروع والوسوم؛ الفروع تحت refs/remotes/origin/*
       # ولا يُنشأ تحت refs/heads/ إلّا الفرع المدفوع وحده.
       - name: Checkout (full history + all refs)
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 

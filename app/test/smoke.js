@@ -21,7 +21,8 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
 
 ;(async () => {
   let targets = []
-  for (let i = 0; i < 40 && !targets.length; i++) {
+  // حتّى دقيقتَين: الإقلاعُ الأوّلُ بعدَ تغيُّرِ نسخةِ Electron يطولُ على جهازٍ بطيء
+  for (let i = 0; i < 240 && !targets.length; i++) {
     try {
       targets = (await get('http://127.0.0.1:9222/json'))
         .filter(t => t.type === 'page' && t.webSocketDebuggerUrl && !/devtools:\/\//.test(t.url))
@@ -183,29 +184,82 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   // فتُقرَأُ الشاشةُ قبلَ أن تُركَّبَ فتسقطُ فحوصٌ لا عطبَ فيها.
   const pause = ms => new Promise(r => setTimeout(r, Math.max(ms, 1200)))
 
+  // وانتظارُ الشاشةِ نفسِها لا مهلةٌ ثابتة: على جهازٍ استُنفِدت ذاكرتُه يطولُ انتقالٌ
+  // واحدٌ ثوانيَ — قيسَ 17 ثانيةً — فتُقرَأُ الشاشةُ السابقةُ وتسقطُ الفحوص
+  const waitFor = async (expr, ms = 45000) => {
+    for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 250))) {
+      if ((await evalJS(expr)).value === true) return true
+    }
+    return false
+  }
+  const onScreen = () => waitFor(`!!document.querySelector('input[type=text]')`)
+  const onMenu = () => waitFor(`!!document.querySelector('h2') && !document.querySelector('input[type=text]')`)
+
   const MARK = 'https://example.com/watch?v=kept'
-  const navVideo = await nav('تنزيل فيديو', 'Download Video'); await pause(400)
+  const navVideo = await nav('تنزيل فيديو', 'Download Video'); await onScreen()
   check('the video screen opens from the menu', navVideo.value === 'ok',
     'nav = ' + JSON.stringify(navVideo.value || navVideo.error))
   await typeUrl(MARK);      await pause(300)
-  await nav('رجوع', 'Back');        await pause(400)
-  await nav('تنزيل صوت', 'Download Audio'); await pause(400)
+  await nav('رجوع', 'Back');        await onMenu()
+  await nav('تنزيل صوت', 'Download Audio'); await onScreen()
   const audioUrl = await readUrl()
   check('each section keeps its own url', audioUrl.value === '',
     'audio field = ' + JSON.stringify(audioUrl.value))
-  await nav('رجوع', 'Back');        await pause(400)
-  await nav('تنزيل فيديو', 'Download Video'); await pause(400)
+  await nav('رجوع', 'Back');        await onMenu()
+  await nav('تنزيل فيديو', 'Download Video'); await onScreen()
   const backUrl = await readUrl()
   check('a section keeps its state across navigation', backUrl.value === MARK,
     'video field = ' + JSON.stringify(backUrl.value))
   // الحاوية معروضةٌ في شاشة الفيديو: خيارٌ لم يكن موجوداً قبل هذه الدفعة
   const hasContainer = await evalJS(`document.body.innerText.includes('WEBM') && document.body.innerText.includes('MKV')`)
   check('the video screen offers container formats', hasContainer.value === true)
-  await nav('رجوع', 'Back'); await pause(300)
+  await nav('رجوع', 'Back'); await onMenu()
 
   // 7. media:// only serves files the user picked
   const denied = await evalJS(`fetch('media:///etc/passwd').then(r=>'status:'+r.status).catch(e=>'blocked')`)
   check('media:// refuses an un-picked path', denied.value === 'blocked' || denied.error, String(denied.value||denied.error).slice(0,40))
+
+  // 7.1 قسمُ الملفّات: ما جدَّ في مجلَّدِ الحفظِ بعدَ تنزيلٍ ناجحٍ يُسجَّل، ويُخدَمُ
+  //     بـmedia:// بترويسةِ Range (التقديمُ في المشغّلِ يعتمدُ عليها)، ويُنسى بطلب.
+  const fdir = path.join(process.env.FFDIR, 'files-section')
+  fs.rmSync(fdir, { recursive: true, force: true })
+  const token = await evalJS(`window.electronAPI.filesBegin(${JSON.stringify(fdir)})`)
+  check('files-begin creates the folder and returns a token', typeof token.value === 'string' && fs.existsSync(fdir))
+  const made = path.join(fdir, 'report #1 100%.pdf')
+  fs.writeFileSync(path.join(fdir, 'pre-existing.txt'), 'old')
+  const token2 = await evalJS(`window.electronAPI.filesBegin(${JSON.stringify(fdir)})`)
+  fs.writeFileSync(made, 'abcdef')
+  fs.writeFileSync(made + '.aria2', 'ctl')
+  const fin = await evalJS(`window.electronAPI.filesFinish({ token: ${JSON.stringify(token2.value)}, url: 'https://example.org/r.pdf', success: true })`)
+  check('an unfinished aria2c file is not registered', Array.isArray(fin.value) && fin.value.length === 0, JSON.stringify(fin.value))
+  fs.unlinkSync(made + '.aria2')
+  const token3 = await evalJS(`window.electronAPI.filesBegin(${JSON.stringify(fdir)})`)
+  fs.appendFileSync(made, 'g')
+  const fin2 = await evalJS(`window.electronAPI.filesFinish({ token: ${JSON.stringify(token3.value)}, url: 'https://example.org/r.pdf', success: true })`)
+  check('only the file the download produced is registered', JSON.stringify(fin2.value) === JSON.stringify([made]), JSON.stringify(fin2.value))
+  const listed = await evalJS(`window.electronAPI.filesList()`)
+  check('files-list returns the registered file', (listed.value || []).some(e => e.path === made && e.size === 7))
+  const ranged = await evalJS(`fetch('media://' + ${JSON.stringify(made)}.split('/').map(encodeURIComponent).join('/'), { headers: { Range: 'bytes=2-4' } }).then(async r => r.status + ':' + await r.text()).catch(e => 'error:' + e.message)`)
+  check('media:// serves a name with # and % and honours Range', ranged.value === '206:cde', String(ranged.value))
+  const failed = await evalJS(`window.electronAPI.filesFinish({ token: ${JSON.stringify(token.value)}, url: 'x', success: false })`)
+  check('a failed download registers nothing', Array.isArray(failed.value) && failed.value.length === 0)
+  await evalJS(`window.electronAPI.filesForget([${JSON.stringify(made)}])`)
+  const after = await evalJS(`window.electronAPI.filesList()`)
+  check('files-forget drops the entry and keeps the file', !(after.value || []).some(e => e.path === made) && fs.existsSync(made))
+
+  // 7.2 حدودُ ما يُطلَبُ من main
+  const refused = await evalJS(`window.electronAPI.runCommand({ title: 'x', jobs: [{ bin: 'bash', args: ['-c', 'echo pwned'] }] })`)
+  check('run-command refuses a program outside the allowlist', refused.value?.success === false && /refused/.test(refused.value?.output || ''))
+  const root = await evalJS(`window.electronAPI.galleryList(['/'])`)
+  check('the gallery refuses the filesystem root', Array.isArray(root.value) && root.value.length === 0)
+  const ext = await evalJS(`window.electronAPI.openExternal('file:///etc/passwd')`)
+  check('open-external refuses non-web schemes', ext.value === false)
+  const trav = await evalJS(`window.electronAPI.updateInstall('/etc/passwd')`)
+  check('update-install refuses a path outside the update cache', trav.value?.ok === false)
+  const dl = await evalJS(`window.electronAPI.updateDownload({ name: '../../evil', url: 'https://example.org/x', size: 1 })`)
+  check('update-download refuses an asset it did not offer', dl.value?.ok === false && dl.value?.error === 'not-offered', JSON.stringify(dl.value))
+  const uniq = await evalJS(`window.electronAPI.uniquePath(${JSON.stringify(made)})`)
+  check('unique-path never returns an existing file', uniq.value === path.join(fdir, 'report #1 100% (1).pdf'), uniq.value)
 
 
   // 8. self-update: real check against the GitHub releases API

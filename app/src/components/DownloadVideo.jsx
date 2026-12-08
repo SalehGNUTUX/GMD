@@ -13,6 +13,7 @@ import { fallbackPlan, videoExt } from '../clipFallback'
 import { previousSuccess } from '../history'
 import ClipRange from './ClipRange'
 import { useAutoInfo } from '../autoInfo'
+import { readSettings } from '../settings'
 
 /**
  * تنزيلُ فيديو.
@@ -39,7 +40,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
 
   useEffect(() => {
     if (savePath) return
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     if (s.defaultPaths?.enabled && s.defaultPaths?.video) patch({ savePath: s.defaultPaths.video })
     else if (s.lastSaveDirs?.video) patch({ savePath: s.lastSaveDirs.video })
   }, [])
@@ -75,7 +76,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
     }
     args.push('--', target)
 
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     localStorage.setItem('gmd-settings', JSON.stringify({ ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), video: savePath } }))
 
     const meta = {
@@ -110,7 +111,9 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
     const second = await handleRunCommand(
       plan.jobs, t('video.title'), t('clip.trimming'), savePath, meta,
     )
-    if (second?.success) await window.electronAPI.deleteTemp(plan.temp)
+    // الإلغاءُ كالنجاح: الملفُّ الكاملُ المؤقّتُ لا حاجةَ إليه ولا يُتركُ في مجلَّدِ الحفظ
+    // فيظهرَ في المعرض. ويبقى عندَ فشلِ القصِّ وحدَه، فهو حينَها كلُّ ما نزل.
+    if (second?.success || second?.cancelled) await window.electronAPI.deleteTemp(plan.temp)
   }
 
   /**

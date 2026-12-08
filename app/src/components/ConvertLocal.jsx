@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Folder, FileAudio, Film, RefreshCw, File, Image, Plus, X, Sliders, ChevronDown } from 'lucide-react'
+import { readSettings } from '../settings'
 
 const videoFormats = [
   { id: 'mp4',  label: 'MP4',  type: 'video', defaultOpts: '-c:v libx264 -crf 23 -c:a aac -b:a 192k',
@@ -60,7 +61,7 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
   const [audioCodec, setAudioCodec] = useState('')
 
   useEffect(() => {
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     setAdvancedEnabled(s.advancedEncoding || false)
     // Default save path
     if (s.defaultPaths?.enabled && s.defaultPaths?.documents) {
@@ -110,14 +111,17 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
 
   // One ffmpeg job per input file; outFile lets the main process verify the
   // conversion actually produced something instead of trusting the exit code alone.
-  const ffmpegJob = (input, opts) => {
+  // والاسمُ يُطلَبُ خالياً من main: ملفٌّ بالاسمِ نفسِه — أو الأصلُ ذاتُه إن كانَ
+  // في المجلَّدِ نفسِه بالصيغةِ نفسِها — لا يُدهَسُ بـ`-y`. و[reserved] لأسماءِ الدفعة.
+  const ffmpegJob = async (input, opts, reserved = []) => {
     const base = input.split('/').pop().replace(/\.[^/.]+$/, '')
-    const outFile = `${savePath}/${base}.${currentFmt.id}`
+    const outFile = await window.electronAPI.uniquePath(`${savePath}/${base}.${currentFmt.id}`, reserved)
+    reserved.push(outFile)
     return { bin: 'ffmpeg', args: ['-i', input, ...opts, '-y', outFile], outFile }
   }
 
   const rememberDir = () => {
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     localStorage.setItem('gmd-settings', JSON.stringify({
       ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), convert: savePath }
     }))
@@ -129,12 +133,15 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
       if (!filePath) { alert(t('errors.noFile')); return }
       if (!savePath) { alert(t('errors.noFolder')); return }
       rememberDir()
-      await handleRunCommand(ffmpegJob(filePath, opts), t('convert.title'), t('convert.converting'), savePath)
+      await handleRunCommand(await ffmpegJob(filePath, opts), t('convert.title'), t('convert.converting'), savePath)
     } else {
       if (!fileList.length) { alert(t('errors.noFiles')); return }
       if (!savePath) { alert(t('errors.noFolder')); return }
       rememberDir()
-      await handleRunCommand(fileList.map(fp => ffmpegJob(fp, opts)),
+      const reserved = []
+      const jobs = []
+      for (const fp of fileList) jobs.push(await ffmpegJob(fp, opts, reserved))
+      await handleRunCommand(jobs,
         t('convert.title'), t('convert.converting'), savePath)
     }
   }

@@ -8,6 +8,7 @@ import {
   ArrowUpCircle, Share2, Send
 } from 'lucide-react'
 import UpdateManager from './UpdateManager'
+import { readSettings } from '../settings'
 
 const REPO_URL = 'https://github.com/SalehGNUTUX/GMD'
 const WEBSITE_URL = 'https://salehgnutux.github.io/GMD'
@@ -101,7 +102,7 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
   const [installResult, setInstallResult] = useState({})
 
   useEffect(() => {
-    const saved = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const saved = readSettings()
     if (saved.defaultPaths) {
       setPathsEnabled(saved.defaultPaths.enabled || false)
       setPaths({
@@ -116,7 +117,7 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
   }, [])
 
   const saveSettings = (newSettings) => {
-    const current = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const current = readSettings()
     localStorage.setItem('gmd-settings', JSON.stringify({ ...current, ...newSettings }))
   }
 

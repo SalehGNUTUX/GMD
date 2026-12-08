@@ -8,6 +8,7 @@
 
 const { app, shell } = require('electron')
 const https = require('https')
+const crypto = require('crypto')
 const fs = require('fs')
 const path = require('path')
 const os = require('os')
@@ -169,12 +170,98 @@ async function check({ allowPrerelease = false } = {}) {
     releaseUrl: latest.html_url,
     channel: channel.kind,
     // installable only when we found a package matching how this copy was installed
-    asset: asset ? { name: asset.name, size: asset.size, url: asset.browser_download_url } : null,
+    asset: offer(asset, latest.assets || []),
   }
 }
 
+/**
+ * آخرُ حزمةٍ عُرِضت على المستخدم، محفوظةً هنا لا في المُصيِّر.
+ *
+ * كانَ `download` يأخذُ الاسمَ والرابطَ والحجمَ من المُصيِّرِ كما هي، فيكتبُ حيثُ
+ * يشاءُ الاسمُ (`../`) وينزّلُ من أيِّ رابط، ثمّ يُثبِّتُه `install` بصلاحيّةِ الجذر.
+ * فالمُصيِّرُ يطلبُ الآنَ ما عُرِضَ عليه بالاسمِ وحدَه، والباقي من هنا.
+ */
+let offered = null
+
+function offer(asset, assets) {
+  if (!asset) { offered = null; return null }
+  offered = {
+    name: path.basename(asset.name),
+    size: asset.size,
+    url: asset.browser_download_url,
+    // مجاميعُ SHA-256 التي تنشرُها الآليّةُ مع كلِّ إصدار (`SHA256SUMS-<arch>.txt`)
+    sums: assets.filter(a => /^SHA256SUMS.*\.txt$/i.test(a.name)).map(a => a.browser_download_url),
+  }
+  return { name: offered.name, size: offered.size, url: offered.url }
+}
+
+/** نصٌّ صغيرٌ عبرَ https مع اتّباعِ التحويل، لملفِّ المجاميع. */
+function getText(url, redirects = 0) {
+  return new Promise((resolve, reject) => {
+    if (redirects > 5) { reject(new Error('too-many-redirects')); return }
+    const req = https.get(url, { headers: { 'User-Agent': UA } }, res => {
+      if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
+        res.resume()
+        let next
+        try { next = new URL(res.headers.location, url) } catch (e) { reject(e); return }
+        if (next.protocol !== 'https:') { reject(new Error('insecure-redirect')); return }
+        getText(next.href, redirects + 1).then(resolve, reject); return
+      }
+      if (res.statusCode !== 200) { res.resume(); reject(new Error(`HTTP ${res.statusCode}`)); return }
+      let body = ''
+      res.setEncoding('utf8')
+      res.on('data', c => { body += c; if (body.length > 1e6) req.destroy(new Error('too-large')) })
+      res.on('end', () => resolve(body))
+    })
+    req.setTimeout(20000, () => req.destroy(new Error('timeout')))
+    req.on('error', reject)
+  })
+}
+
+/**
+ * يطابقُ بصمةَ الملفِّ بما نشرَه الإصدار. الحجمُ وحدَه لا يكشفُ ملفّاً بُدِّلَ في
+ * الطريقِ أو في الخادم، وهذا الملفُّ يُثبَّتُ بصلاحيّةِ الجذر.
+ *
+ * إصدارٌ قديمٌ بلا ملفِّ مجاميعَ يمرُّ بفحصِ الحجمِ وحدَه كما كان، ويُسجَّلُ ذلك.
+ * أمّا ملفُّ مجاميعَ موجودٌ لا يذكرُ الحزمةَ أو يخالفُها فرفضٌ صريح.
+ */
+async function verifySha256(file, name, sums) {
+  if (!sums?.length) return { ok: true, unverified: true }
+  let expected = null
+  for (const url of sums) {
+    let text
+    try { text = await getText(url) } catch (e) { return { ok: false, error: `checksums: ${e.message}` } }
+    for (const line of text.split('\n')) {
+      const m = line.trim().match(/^([0-9a-f]{64})\s+\*?(.+)$/i)
+      if (m && path.basename(m[2].trim()) === name) expected = m[1].toLowerCase()
+    }
+    if (expected) break
+  }
+  if (!expected) return { ok: false, error: 'checksum-missing' }
+  const actual = await new Promise((resolve, reject) => {
+    const h = crypto.createHash('sha256')
+    fs.createReadStream(file).on('data', d => h.update(d)).on('end', () => resolve(h.digest('hex'))).on('error', reject)
+  }).catch(() => null)
+  return actual === expected ? { ok: true } : { ok: false, error: 'checksum-mismatch' }
+}
+
 // ── download (resumable) ─────────────────────────────────────────────────────
-function download(asset, onProgress) {
+async function download(requested, onProgress) {
+  const asset = offered
+  if (!asset || path.basename(String(requested?.name || '')) !== asset.name) {
+    return { ok: false, error: 'not-offered' }
+  }
+  const r = await fetchAsset(asset, onProgress)
+  if (!r.ok) return r
+  const v = await verifySha256(r.file, asset.name, asset.sums)
+  if (!v.ok) {
+    try { fs.unlinkSync(r.file) } catch (e) {}
+    return { ok: false, error: v.error }
+  }
+  return { ...r, unverified: !!v.unverified }
+}
+
+function fetchAsset(asset, onProgress) {
   return new Promise((resolve) => {
     fs.mkdirSync(CACHE_DIR, { recursive: true })
     const dest = path.join(CACHE_DIR, asset.name)
@@ -204,10 +291,20 @@ function download(asset, onProgress) {
       const req = https.get(url, { headers }, res => {
         state.res = res
         if ([301, 302, 303, 307, 308].includes(res.statusCode)) {
-          res.resume(); request(res.headers.location, redirects + 1); return
+          res.resume()
+          // عنوانٌ نسبيٌّ أو `http:` كانَ يرمي داخلَ هذا المستمعِ فلا يستقرُّ الوعدُ أبداً
+          let next
+          try { next = new URL(res.headers.location, url) } catch (e) { finish({ ok: false, error: 'bad-redirect' }); return }
+          if (next.protocol !== 'https:') { finish({ ok: false, error: 'insecure-redirect' }); return }
+          request(next.href, redirects + 1); return
         }
         if (res.statusCode === 416) {          // already complete
           res.resume()
+          const size = fs.existsSync(part) ? fs.statSync(part).size : 0
+          if (asset.size && size !== asset.size) {
+            try { fs.unlinkSync(part) } catch (e) {}
+            finish({ ok: false, error: `size mismatch: got ${size}, expected ${asset.size}` }); return
+          }
           try { fs.renameSync(part, dest) } catch (e) {}
           finish({ ok: true, file: dest }); return
         }
@@ -278,12 +375,22 @@ function pkexec(bin, args) {
   return new Promise(resolve => {
     execFile('pkexec', [bin, ...args], { timeout: 600000 }, (err, stdout, stderr) => {
       if (!err) { resolve({ ok: true }); return }
-      resolve({ ok: false, error: String(stderr || err.message), cmd: `sudo ${bin} ${args.join(' ')}` })
+      // 126: أغلقَ المستخدمُ نافذةَ كلمةِ السرّ، 127: تعذّرَ التفويض — فلا يُعادُ السؤالُ
+      // بأداةٍ أخرى كأنّه لم يُجِب
+      const dismissed = err.code === 126 || err.code === 127
+      resolve({ ok: false, dismissed, error: String(stderr || err.message), cmd: `sudo ${bin} ${args.join(' ')}` })
     })
   })
 }
 
-async function install(file) {
+/** مسارٌ داخلَ مجلَّدِ التحديثاتِ لا غير: هذا ما يُثبَّتُ بصلاحيّةِ الجذر. */
+function inCache(file) {
+  const target = path.resolve(String(file || ''))
+  return path.dirname(target) === CACHE_DIR ? target : null
+}
+
+async function install(requested) {
+  const file = inCache(requested)
   if (!file || !fs.existsSync(file)) return { ok: false, error: 'file-missing' }
   const channel = await detectChannel()
 
@@ -308,7 +415,7 @@ async function install(file) {
 
   if (channel.kind === 'deb') {
     let r = await pkexec('apt-get', ['install', '-y', '--allow-downgrades', file])
-    if (!r.ok) r = await pkexec('dpkg', ['-i', file])
+    if (!r.ok && !r.dismissed) r = await pkexec('dpkg', ['-i', file])
     return r.ok ? { ok: true, restart: true } : { ...r, file, manual: true }
   }
 
@@ -318,6 +425,7 @@ async function install(file) {
                                ['rpm', ['-U', '--force', file]]]) {
       const r = await pkexec(bin, args)
       if (r.ok) return { ok: true, restart: true }
+      if (r.dismissed) return { ...r, file, manual: true }
     }
     return { ok: false, error: 'install-failed', file, manual: true }
   }
@@ -334,7 +442,8 @@ function restart() {
 
 module.exports = {
   check, download, cancelDownload, install, restart,
-  detectChannel, revealFile: f => shell.showItemInFolder(f),
+  detectChannel,
+  revealFile: f => { const p = inCache(f); if (p) shell.showItemInFolder(p); return !!p },
   CACHE_DIR,
   // للفحصِ وحدَه: يُختبَرُ تحليلُ الوسمِ على وسمٍ بعينِه لا على ما يُصادِفُ أن
   // يكونَ أحدثَ إصدارٍ منشورٍ يومَ تشغيلِ الفحص

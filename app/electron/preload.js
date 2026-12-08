@@ -44,6 +44,14 @@ contextBridge.exposeInMainWorld('electronAPI', {
   galleryOpen:   (filePath) => ipcRenderer.invoke('gallery-open', filePath),
   deleteTemp:    (filePath) => ipcRenderer.invoke('delete-temp', filePath),
   sharePackage:  ()         => ipcRenderer.invoke('share-package'),
+  uniquePath:    (p, reserved) => ipcRenderer.invoke('unique-path', p, reserved),
+
+  // قسمُ الملفّات: ما نُزِّلَ برابطٍ مباشر
+  filesBegin:  (dir)   => ipcRenderer.invoke('files-begin', dir),
+  filesFinish: (opts)  => ipcRenderer.invoke('files-finish', opts),
+  filesList:   ()      => ipcRenderer.invoke('files-list'),
+  filesTrash:  (paths) => ipcRenderer.invoke('files-trash', paths),
+  filesForget: (paths) => ipcRenderer.invoke('files-forget', paths),
 
   // Media info
   getMediaInfo: (url)      => ipcRenderer.invoke('get-media-info', url),
@@ -57,7 +65,12 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateRestart:  ()     => ipcRenderer.invoke('update-restart'),
   updateReveal:   (file) => ipcRenderer.invoke('update-reveal', file),
   updateChannel:  ()     => ipcRenderer.invoke('update-channel'),
-  onUpdateProgress: (cb) => ipcRenderer.on('update-progress', (event, data) => cb(data)),
+  // يُعيدُ دالّةَ فكِّ الاشتراك: كلُّ زيارةٍ للإعداداتِ كانت تُضيفُ مستمعاً لا يُزال
+  onUpdateProgress: (cb) => {
+    const fn = (event, data) => cb(data)
+    ipcRenderer.on('update-progress', fn)
+    return () => ipcRenderer.removeListener('update-progress', fn)
+  },
 
   // App
   installDesktop: () => ipcRenderer.invoke('install-desktop'),

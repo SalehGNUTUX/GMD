@@ -23,7 +23,19 @@ npx electron-builder --linux deb
 npx electron-builder --linux rpm
 ```
 
-لا اختباراتٍ ولا مُدقِّقاتِ أسلوبٍ مضبوطةً في المشروع.
+```bash
+# الفحوصُ كلُّها: البناءُ ثمّ مفاتيحُ الترجمةِ ثمّ المحدِّثُ ثمّ الواجهةُ في Electron
+npm test
+```
+
+‏`test/run.sh` يُشغِّلُ Vite وElectron **في مجلَّدِ بياناتٍ مؤقّت** (‏`GMD_USER_DATA`) فلا
+يمسُّ إعداداتِ من يطوّرُ على جهازِه، ويقتلُ ما أطلقَه بمجموعتِه. و`GMD_TEST_ALLOW_SH=1`
+يُضيفُ `sh` إلى ما يُسمَحُ بتشغيلِه، في شجرةِ التطويرِ وحدَها.
+
+**يلزمُ Node‏ 22 فما فوق**: Electron‏ 45 لا يُثبَّتُ بأقدمَ منه. وعلى جهازٍ قديمٍ قد يسقطُ
+مُثبِّتُ ثنائيِّ Electron بـ`Illegal instruction` من Node نفسِه لا من Electron؛ فيُنزَّلُ
+الثنائيُّ من صفحةِ الإصدارِ ويُتحقَّقُ من `SHASUMS256.txt` ويُفَكُّ في
+`node_modules/electron/dist` ويُكتَبُ `electron` في `node_modules/electron/path.txt`.
 
 ## مزالقُ التحزيمِ — تُقرَأُ قبلَ أيِّ بناءٍ أو نشر
 
@@ -35,7 +47,7 @@ npx electron-builder --linux rpm
 Process failed: rpmbuild failed (exit code 1)
 ```
 
-والسببُ ليس في المشروعِ ولا في المسار: يشحنُ electron-builder‏ 24.13 أداةَ
+والسببُ ليس في المشروعِ ولا في المسار: كانَ electron-builder‏ 24.13 يشحنُ أداةَ
 ‏`fpm 1.9.3`، وهي ترصفُ الملفّاتِ في `$topdir/BUILD/`، بينما `rpm 4.20` — وهي
 نسخةُ Debian 13 — تبحثُ عنها في `$topdir/BUILD/<name>-<version>-build/BUILDROOT/`
 وقد أُلغيَ فيها دعمُ وسمِ `BuildRoot` الذي كان يُصالحُ بينهما. تعريفُ
@@ -43,6 +55,8 @@ Process failed: rpmbuild failed (exit code 1)
 
 الخطأُ الحقيقيُّ لا يظهرُ إلّا بتشغيلِ `rpmbuild` يدويّاً على spec محفوظةٍ بـ
 ‏`fpm --debug-workspace`، وهو حينَها: `File not found: .../BUILDROOT/...`.
+
+ولم يُتحقَّق بعدُ من ذلك بـelectron-builder‏ 26 الذي حلَّ محلَّه.
 
 **العمل:** تُبنى حزمُ rpm في آليّةِ GitHub (‏`ubuntu-latest` ما زالت على rpm 4.18)
 لا محلّيّاً. وAppImage وdeb تُبنيانِ محلّيّاً بلا مشكلة.
@@ -65,7 +79,7 @@ Process failed: rpmbuild failed (exit code 1)
 
 ## البنية
 
-تطبيقُ سطحِ مكتبٍ بـ**‏Electron 28 و React 18 و Vite**. الواجهةُ تطبيقُ React أُحاديُّ
+تطبيقُ سطحِ مكتبٍ بـ**‏Electron 45 و React 18 و Vite**. الواجهةُ تطبيقُ React أُحاديُّ
 الصفحة، وعمليّةُ main تتولّى كلَّ نداءاتِ النظام.
 
 ### حدُّ العمليّتَين
@@ -78,6 +92,8 @@ Process failed: rpmbuild failed (exit code 1)
 
 - **العمليّاتُ الخارجيّة** (‏yt-dlp و ffmpeg): `handleRunCommand(jobs, title, text, savePath)`
   في `src/App.jsx` ← نداءُ `run-command` ← `spawn(bin, argv)` في `main.js`.
+  - **لا يُشغَّلُ إلّا ما في `ALLOWED_BINS`**: yt-dlp وffmpeg وwget وaria2c. وكلُّ
+    مهمّةٍ رأسُ مجموعةِ عمليّات (`detached`) فيقتلُها الإلغاءُ بأبنائِها.
   - `jobs` مصفوفةُ `[{ bin, args, outFile? }]` (ويُقبَلُ كائنٌ واحدٌ فيُغلَّفُ). تجري
     المهامُّ **بالتتابع**، وأوّلُ خروجٍ بغيرِ صفرٍ يوقفُ ما بعدَه.
   - **لا يُبنى أمرٌ نصّاً ولا يُستعمَلُ `bash -c` البتّة.** كلُّ قيمةٍ يتحكّمُ فيها
@@ -115,8 +131,9 @@ Process failed: rpmbuild failed (exit code 1)
   التصحيحِ بينَ التجارب، وهو ترقيمُ نسخةِ الهاتفِ نفسُه. والاختباراتُ تقرأُ الرقمَ من
   `package.json` فلا يستلزمُ رفعُه تعديلَها.
 - **الإعدادات**: تُحفَظُ في `localStorage` تحتَ مفتاحِ `gmd-settings` بصيغةِ JSON.
-  بنيتُها: `{ defaultPaths: { enabled, video, audio, documents, downloads }, advancedEncoding: bool, lastSaveDirs: { video, audio, convert, extra, smart, clip } }`.
-  وتُقرَأُ عندَ تركيبِ المكوّنِ في `useEffect`.
+  بنيتُها: `{ defaultPaths: { enabled, video, audio, documents, downloads }, advancedEncoding: bool, lastSaveDirs: { video, audio, convert, extra, smart, clip, files } }`.
+  وتُقرَأُ بـ`readSettings()` من `src/settings.js` لا بـ`JSON.parse` مباشرة: قيمةٌ
+  تالفةٌ كانت تُسقِطُ المكوّنَ الذي يقرؤها.
 - **اللغة**: يحفظُها `i18next-browser-languagedetector` تلقائيّاً في `localStorage`
   تحتَ `i18nextLng`، والافتراضُ عندَ التعذُّرِ `'ar'`.
 
@@ -124,7 +141,12 @@ Process failed: rpmbuild failed (exit code 1)
 
 لا موجِّهَ في المشروع. يحملُ `src/App.jsx` حالةً نصّيّةً اسمُها `currentView`، وتَرسمُ
 `renderView()` المكوّنَ المطابق. والمشاهد: `menu` و`video` و`audio` و`smart` و`convert`
-و`extra` و`clip` و`gallery` و`player` و`info` و`history` و`settings`.
+و`extra` و`files` و`clip` و`gallery` و`player` و`info` و`history` و`settings`.
+
+والقائمةُ (`MainMenu.jsx`) ثلاثُ مجموعات: **التنزيل** (فيديو، صوت، تنزيل وتحويل،
+خيارات إضافيّة، رابط مباشر) و**مكتبتي** (المعرض، الملفّات، المشغّل، السجلّ)
+و**الأدوات** (تحويل، اقتصاص، معلومات، إعدادات). و«رابط مباشر» و«الملفّات» بابانِ إلى
+مشهدِ `files` نفسِه، ولذلك يحملُ عنصرُ القائمةِ `key` غيرَ `id`.
 
 **وحالةُ قسمَي التنزيلِ في `App.jsx` لا في مكوّنَيهما** (`sections.video` و
 `sections.audio`، وقالبُها `EMPTY_SECTION`): المكوّنُ يُفكَّكُ عندَ الخروجِ من شاشتِه،
@@ -139,6 +161,19 @@ Process failed: rpmbuild failed (exit code 1)
 و`readProgress()` تقرأُ الخرجَ فتعرفُ المرحلةَ (`downloading`/`converting`/`merging`)
 وموضعَ العنصرِ من القائمةِ والنسبةَ والسرعةَ والمدّةَ المتبقّية — من الخرجِ لأنّ
 yt-dlp لا يُعلنُ مرحلتَه إلّا فيه، والنسبةُ وحدَها تقفُ عندَ 100٪ فيما بعدَ التنزيل.
+
+### قسمُ الملفّات
+
+للروابطِ المباشرة، مستقلّاً عن المعرض. يُنزِّلُ بـwget أو aria2c، ثمّ:
+
+- `files-begin(dir)` يلتقطُ صورةَ المجلَّدِ قبلَ التنزيلِ ويُعيدُ رمزاً، و
+  `files-finish({ token, url, success })` يُقارِنُ بعدَه فيُسجِّلُ **ما جدَّ وحدَه** في
+  `userData/direct-files.json` — لا كلَّ ما في المجلَّد. ولا يُعَدُّ ملفّاً ما امتدادُه
+  `.part` أو `.aria2` أو ما بقيَ له ملفُّ تحكُّمِ aria2c.
+- `files-list` يُعيدُ الموجودَ ويُسقِطُ ما حُذِفَ من القرص، و`files-trash` لا يمسُّ إلّا
+  ما في السجلّ، و`files-forget` يُسقِطُ من السجلِّ ولا يمسُّ الملفّ.
+- التصنيفُ في `src/fileKinds.js`، والجدولُ نفسُه في نسخةِ الهاتف (`FileKinds.kt`):
+  **كلُّ تعديلٍ في أحدِهما يُنقَلُ إلى الآخر.**
 
 ### المعرضُ والمشغّلُ الداخليّ
 
@@ -179,14 +214,17 @@ yt-dlp لا يُعلنُ مرحلتَه إلّا فيه، والنسبةُ وح�
 
 ### البروتوكولاتُ الخاصّة (في الحزمةِ المبنيّة)
 
-يُسجَّلُ بروتوكولانِ في `app.whenReady()` بعدَ `registerSchemesAsPrivileged()`:
-- `app://localhost/` — يخدمُ ملفّاتِ `dist/`، بديلاً عن `file://` الذي يحجبُه Chromium
-  لأرشيفِ ASAR في Electron‏ 28. والنافذةُ الرئيسةُ تُحمّلُ `app://localhost/index.html`.
+يُسجَّلُ بروتوكولانِ بـ`protocol.handle` في `app.whenReady()` بعدَ
+`registerSchemesAsPrivileged()` — لا بـ`registerFileProtocol` المهجور:
+- `app://localhost/` — يخدمُ ملفّاتِ `dist/` **وما تحتَها وحدَه** (‏`%2F..` يُرَدّ)، بديلاً
+  عن `file://` الذي يحجبُه Chromium لأرشيفِ ASAR. والنافذةُ تُحمّلُ `app://localhost/index.html`.
 - `media://` — يخدمُ الملفّاتِ المحلّيّةَ لمشغّلِ المعاينةِ داخلَ البرنامج (مثال:
   `media:///home/user/video.mp4`). وهو مقصورٌ على المساراتِ التي اختارَها المستخدمُ
   فعلاً عبرَ `select-file` أو `select-multiple-files`، وما عداها يُردُّ بـ
   `ERR_ACCESS_DENIED`. فإن استُحدِثت نافذةٌ تُعيدُ مساراتٍ يجبُ أن تُعايَن، فمرِّرها
   بـ`remember()` في `main.js`.
+  ويُخدَمُ بـ`serveFile()` لا بـ`net.fetch`: هذا الأخيرُ يقصُّ الجسمَ بحسبِ `Range` لكنّه
+  يُعيدُه بـ200 بلا `Content-Range`، والمشغّلُ يحتاجُ 206 كي يقفزَ إلى موضع.
 
 ### الترجمة
 

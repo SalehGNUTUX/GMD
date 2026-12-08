@@ -139,3 +139,13 @@ export function saveQueue(queue, index) {
   if (!queue?.length) { try { localStorage.removeItem(QUEUE_KEY) } catch (e) {} ; return }
   write(QUEUE_KEY, { queue, index })
 }
+
+/**
+ * عنوانُ `media://` لمسارٍ محلّيّ، كلُّ مقطعٍ منه مُرمَّز.
+ *
+ * كانَ المسارُ يُلصَقُ خاماً، فـ`#` — وهو كثيرٌ في عناوينِ المقاطعِ بسببِ الوسوم —
+ * يقطعُ العنوانَ عندَه، و`%` يُسقِطُ فكَّ الترميزِ في عمليّةِ main، فلا يُشغَّلُ الملفّ.
+ */
+export function mediaUrl(filePath) {
+  return 'media://' + String(filePath).split('/').map(encodeURIComponent).join('/')
+}

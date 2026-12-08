@@ -20,10 +20,10 @@ jobs:
     name: الفحوص
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
       - name: تثبيت الاعتماديّات
@@ -45,6 +45,9 @@ jobs:
             if (a.length || b.length) { console.error("مفاتيح غير متطابقة:", a, b); process.exit(1); }
             console.log(`الترجمة متطابقة: ${ar.length} مفتاحاً في اللغتين`);
           '
+      - name: التحقّق من وجود كلّ مفتاح ترجمة مستعمَل
+        working-directory: app
+        run: npm run test:i18n
       - name: التحقّق من الأرقام المغربيّة 0-9
         run: |
           if grep -rlP '[\x{0660}-\x{0669}]' --include='*.json' --include='*.jsx' --include='*.js' --include='*.md' app/src app/electron README.md CHANGELOG.md 2>/dev/null; then
@@ -67,10 +70,10 @@ jobs:
       matrix:
         arch: [x64, arm64]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: app/package-lock.json
 
@@ -98,7 +101,7 @@ jobs:
           for f in *.AppImage *.deb *.rpm; do sha256sum "$f" >> "SHA256SUMS-${{ matrix.arch }}.txt"; done
           cat "SHA256SUMS-${{ matrix.arch }}.txt"
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: gmd-${{ matrix.arch }}
           path: |
@@ -114,8 +117,8 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           path: artifacts
           merge-multiple: true
@@ -147,8 +150,16 @@ jobs:
           fi
           echo "version=$VER" >> "$GITHUB_OUTPUT"
 
+      - name: نصّا الطرفيّة ومجموعُهما
+        # يجلبُ `gmd` و`gmd-gui` تحديثَهما من آخرِ إصدارٍ منشورٍ لا من فرعِ main،
+        # ولا يُثبِّتانِ نسخةً لا تطابقُ مجموعَها في هذا الملفّ.
+        run: |
+          bash -n gmd && bash -n gmd-gui
+          cp gmd gmd-gui artifacts/
+          (cd artifacts && sha256sum gmd gmd-gui > SHA256SUMS-scripts.txt && cat SHA256SUMS-scripts.txt)
+
       - name: إنشاء الإصدار
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           # بلا هذا الرمز يُنسب الإصدار إلى github-actions[bot]، وإصداراتُ
           # المشروع كلُّها منسوبةٌ إلى صاحب المستودع منذ أوّلها.

@@ -3,7 +3,9 @@ import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import { Link, Folder, Brain, FileAudio, Film } from 'lucide-react'
 import UrlInput from './UrlInput'
+import JobProgress from './JobProgress'
 import { qualities, videoFormatArgs } from '../quality'
+import { readSettings } from '../settings'
 
 const formats = [
   { id: 'mp3', label: 'MP3', type: 'audio', ext: 'mp3' },
@@ -15,16 +17,29 @@ const formats = [
   { id: 'webm', label: 'WEBM', type: 'video', ext: 'webm' },
 ]
 
-function DownloadConvert({ setCurrentView, handleRunCommand }) {
+/**
+ * تنزيلٌ يُحوَّلُ إلى صيغةٍ يختارُها المستخدم.
+ *
+ * كانَ يجري بلا وصفٍ (`meta`) فيُعامَلُ عمليّةً محلّيّة: صندوقُ تقدُّمٍ يحجبُ
+ * البرنامجَ كلَّه طوالَ التنزيل، ولا يُكتَبُ في السجلِّ فلا تُعادُ محاولتُه. وهو
+ * الآنَ كقسمَي الفيديو والصوت: تقدُّمٌ في الشاشةِ وشريطٌ سفليٌّ وسجلّ.
+ */
+function DownloadConvert({ setCurrentView, handleRunCommand, retryUrl, job, onCancel }) {
   const { t } = useTranslation()
   const [url, setUrl] = useState('')
   const [savePath, setSavePath] = useState('')
   const [selectedFormat, setSelectedFormat] = useState('mp3')
   const [selectedQuality, setSelectedQuality] = useState('best')
   const [showQuality, setShowQuality] = useState(false)
+  const running = !!job
+
+  // رابطٌ أُعيدت محاولتُه من السجلّ
+  useEffect(() => {
+    if (retryUrl?.url) setUrl(retryUrl.url)
+  }, [retryUrl?.at])
 
   useEffect(() => {
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     const fmt = formats.find(f => f.id === selectedFormat)
     if (s.defaultPaths?.enabled) {
       setSavePath(fmt?.type === 'video' ? (s.defaultPaths.video || '') : (s.defaultPaths.audio || ''))
@@ -58,9 +73,16 @@ function DownloadConvert({ setCurrentView, handleRunCommand }) {
     } else {
       args = ['--extract-audio', '--audio-format', fmt.ext, '--audio-quality', '0']
     }
-    args.push('-o', `${savePath}/%(title)s.%(ext)s`, '--', url)
+    const target = url.trim()
+    args.push('-o', `${savePath}/%(title)s.%(ext)s`, '--', target)
 
-    await handleRunCommand({ bin: ytdlp, args }, t('menu.downloadConvert'), t('common.processing'), savePath)
+    const s = readSettings()
+    localStorage.setItem('gmd-settings', JSON.stringify({
+      ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), smart: savePath },
+    }))
+
+    await handleRunCommand({ bin: ytdlp, args }, t('menu.downloadConvert'), t('common.processing'), savePath,
+      { kind: 'convert', url: target, choice: fmt.id })
   }
 
   return (
@@ -122,9 +144,11 @@ function DownloadConvert({ setCurrentView, handleRunCommand }) {
         </div>
       </div>
 
+      {running && <JobProgress job={job} onCancel={onCancel} />}
+
       <div className="flex gap-3 pt-4">
         <button onClick={() => setCurrentView('menu')} className="btn-secondary flex-1">{t('common.back')}</button>
-        <button onClick={handleDownload} className="btn-primary flex-1">{t('common.run')}</button>
+        <button onClick={handleDownload} disabled={running} className="btn-primary flex-1 disabled:opacity-50">{t('common.run')}</button>
       </div>
     </motion.div>
   )

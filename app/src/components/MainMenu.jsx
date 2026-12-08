@@ -3,21 +3,37 @@ import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
   Film, Music, Brain, RefreshCw, Zap, Scissors,
-  Info, Settings, LogOut, ExternalLink, History, Library, AudioLines
+  Info, Settings, LogOut, ExternalLink, History, Library, AudioLines, FolderDown, Link2
 } from 'lucide-react'
 
-const menuItems = [
-  { id: 'video',    icon: Film,      color: 'from-red-600 to-red-500',       label: 'menu.downloadVideo',    desc: 'descriptions.downloadVideo' },
-  { id: 'audio',    icon: Music,     color: 'from-orange-600 to-amber-500',   label: 'menu.downloadAudio',    desc: 'descriptions.downloadAudio' },
-  { id: 'smart',    icon: Brain,     color: 'from-purple-600 to-pink-500',    label: 'menu.downloadConvert',  desc: 'descriptions.downloadConvert' },
-  { id: 'convert',  icon: RefreshCw, color: 'from-blue-600 to-cyan-500',      label: 'menu.convertLocal',     desc: 'descriptions.convertLocal' },
-  { id: 'extra',    icon: Zap,       color: 'from-yellow-600 to-orange-500',  label: 'menu.extraOptions',     desc: 'descriptions.extraOptions' },
-  { id: 'clip',     icon: Scissors,  color: 'from-emerald-600 to-teal-500',   label: 'menu.clipMedia',        desc: 'descriptions.clipMedia' },
-  { id: 'info',     icon: Info,      color: 'from-sky-600 to-blue-500',       label: 'menu.mediaInfo',        desc: 'descriptions.mediaInfo' },
-  { id: 'gallery',  icon: Library,    color: 'from-emerald-600 to-teal-500',   label: 'menu.gallery',          desc: 'descriptions.gallery' },
-  { id: 'player',   icon: AudioLines, color: 'from-fuchsia-600 to-purple-500', label: 'menu.player',           desc: 'descriptions.player' },
-  { id: 'history',  icon: History,   color: 'from-violet-600 to-indigo-500',  label: 'menu.history',          desc: 'descriptions.history' },
-  { id: 'settings', icon: Settings,  color: 'from-gray-600 to-gray-500',      label: 'menu.settings',         desc: 'descriptions.settings' },
+/**
+ * الأقسامُ مجموعاتٌ بما يريدُه المستخدمُ لا بما تستعملُه الشيفرة: ينزّلُ، أو يعملُ
+ * بما عندَه من ملفّات، أو يرجعُ إلى ما نزّلَه. وكانت اثنتا عشرةَ بلاطةً في شبكةٍ
+ * واحدة، يجاورُ فيها «المشغّلُ» «تحويلَ ملفٍّ موجود» ويضيعُ «السجلُّ» بينهما.
+ *
+ * و«رابطٌ مباشر» و«الملفّات» بابانِ لشاشةٍ واحدة: من يريدُ أن ينزّلَ ملفّاً يبحثُ
+ * عنه في التنزيل، ومن يبحثُ عمّا نزّلَه يجدُه في مكتبتِه.
+ */
+const menuGroups = [
+  { title: 'menuGroups.download', items: [
+    { id: 'video',    icon: Film,       color: 'from-red-600 to-red-500',        label: 'menu.downloadVideo',   desc: 'descriptions.downloadVideo' },
+    { id: 'audio',    icon: Music,      color: 'from-orange-600 to-amber-500',   label: 'menu.downloadAudio',   desc: 'descriptions.downloadAudio' },
+    { id: 'smart',    icon: Brain,      color: 'from-purple-600 to-pink-500',    label: 'menu.downloadConvert', desc: 'descriptions.downloadConvert' },
+    { id: 'extra',    icon: Zap,        color: 'from-yellow-600 to-orange-500',  label: 'menu.extraOptions',    desc: 'descriptions.extraOptions' },
+    { id: 'files',    icon: Link2,      color: 'from-lime-600 to-green-500',     label: 'menu.direct',          desc: 'descriptions.direct', key: 'direct' },
+  ] },
+  { title: 'menuGroups.library', items: [
+    { id: 'gallery',  icon: Library,    color: 'from-emerald-600 to-teal-500',   label: 'menu.gallery',         desc: 'descriptions.gallery' },
+    { id: 'files',    icon: FolderDown, color: 'from-lime-600 to-green-500',     label: 'menu.files',           desc: 'descriptions.files' },
+    { id: 'player',   icon: AudioLines, color: 'from-fuchsia-600 to-purple-500', label: 'menu.player',          desc: 'descriptions.player' },
+    { id: 'history',  icon: History,    color: 'from-violet-600 to-indigo-500',  label: 'menu.history',         desc: 'descriptions.history' },
+  ] },
+  { title: 'menuGroups.tools', items: [
+    { id: 'convert',  icon: RefreshCw,  color: 'from-blue-600 to-cyan-500',      label: 'menu.convertLocal',    desc: 'descriptions.convertLocal' },
+    { id: 'clip',     icon: Scissors,   color: 'from-teal-600 to-emerald-500',   label: 'menu.clipMedia',       desc: 'descriptions.clipMedia' },
+    { id: 'info',     icon: Info,       color: 'from-sky-600 to-blue-500',       label: 'menu.mediaInfo',       desc: 'descriptions.mediaInfo' },
+    { id: 'settings', icon: Settings,   color: 'from-gray-600 to-gray-500',      label: 'menu.settings',        desc: 'descriptions.settings' },
+  ] },
 ]
 
 const container = {
@@ -55,39 +71,50 @@ function MainMenu({ setCurrentView, onExit }) {
         <p className="text-dark-400">{t('app.subtitle')}</p>
       </motion.div>
 
-      {/* Menu Grid */}
-      <motion.div
-        variants={container}
-        initial="hidden"
-        animate="show"
-        className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
-      >
-        {menuItems.map((menuItem) => {
-          const Icon = menuItem.icon
-          return (
-            <motion.button
-              key={menuItem.id}
-              variants={item}
-              whileHover={{ scale: 1.03, y: -4 }}
-              whileTap={{ scale: 0.97 }}
-              onClick={() => setCurrentView(menuItem.id)}
-              className="group relative glass-panel p-6 text-start hover:bg-dark-800/80 transition-all duration-300
-                         border border-dark-700/50 hover:border-gmd-500/30 overflow-hidden"
+      {/* Menu: grouped sections */}
+      <div className="space-y-8">
+        {menuGroups.map(group => (
+          <section key={group.title}>
+            <h2 className="text-sm font-semibold text-dark-400 mb-3 flex items-center gap-3">
+              <span>{t(group.title)}</span>
+              <span className="flex-1 h-px bg-dark-800" />
+            </h2>
+            <motion.div
+              variants={container}
+              initial="hidden"
+              animate="show"
+              className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4"
             >
-              <div className={`absolute inset-0 bg-gradient-to-br ${menuItem.color} opacity-0 group-hover:opacity-10 transition-opacity duration-500`} />
-              <div className={`w-12 h-12 rounded-xl bg-gradient-to-br ${menuItem.color} flex items-center justify-center mb-4 shadow-lg`}>
-                <Icon className="w-6 h-6 text-white" />
-              </div>
-              <h3 className="font-bold text-lg text-white mb-1 group-hover:text-gmd-200 transition-colors">
-                {t(menuItem.label)}
-              </h3>
-              <p className="text-sm text-dark-400 group-hover:text-dark-300 transition-colors">
-                {t(menuItem.desc)}
-              </p>
-            </motion.button>
-          )
-        })}
-      </motion.div>
+              {group.items.map((menuItem) => {
+                const Icon = menuItem.icon
+                return (
+                  <motion.button
+                    key={menuItem.key || menuItem.id}
+                    variants={item}
+                    whileHover={{ scale: 1.03, y: -4 }}
+                    whileTap={{ scale: 0.97 }}
+                    onClick={() => setCurrentView(menuItem.id)}
+                    title={t(menuItem.desc)}
+                    className="group relative glass-panel p-5 text-start hover:bg-dark-800/80 transition-all duration-300
+                               border border-dark-700/50 hover:border-gmd-500/30 overflow-hidden"
+                  >
+                    <div className={`absolute inset-0 bg-gradient-to-br ${menuItem.color} opacity-0 group-hover:opacity-10 transition-opacity duration-500`} />
+                    <div className={`w-11 h-11 rounded-xl bg-gradient-to-br ${menuItem.color} flex items-center justify-center mb-3 shadow-lg`}>
+                      <Icon className="w-5 h-5 text-white" />
+                    </div>
+                    <h3 className="font-bold text-base text-white mb-1 group-hover:text-gmd-200 transition-colors">
+                      {t(menuItem.label)}
+                    </h3>
+                    <p className="text-xs text-dark-400 group-hover:text-dark-300 transition-colors line-clamp-2">
+                      {t(menuItem.desc)}
+                    </p>
+                  </motion.button>
+                )
+              })}
+            </motion.div>
+          </section>
+        ))}
+      </div>
 
       {/* Exit Button */}
       <motion.div

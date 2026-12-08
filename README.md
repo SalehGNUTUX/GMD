@@ -6,7 +6,7 @@
 ![GMD](https://github.com/SalehGNUTUX/GMD/blob/main/gmd-icon.png)
 
 **GNU Media Downloader** — واجهة رسومية حديثة لتنزيل وتحويل الوسائط على غنو/لينكس.  
-مبنية بـ **Electron 28 + React 18 + Tailwind CSS 3** مع دعم كامل للعربية والإنجليزية.
+مبنية بـ **Electron 45 + React 18 + Tailwind CSS 3** مع دعم كامل للعربية والإنجليزية.
 </div>
 
 <div align="center">
@@ -60,7 +60,8 @@
 | 📹 **تنزيل فيديو** | اختيار الجودة: أفضل متاحة، 1080p، 720p، 480p |
 | 🎵 **تنزيل صوت** | صيغ: MP3، M4A، OGG، OPUS، FLAC، WAV |
 | 🧠 **تنزيل وتحويل** | تنزيل وتحويل مباشر إلى أي صيغة |
-| ⚡ **خيارات إضافية** | قوائم تشغيل · قنوات · ترجمات · صور مصغرة · تنزيل شامل · روابط مباشرة بـ wget/aria2c |
+| ⚡ **خيارات إضافية** | قوائم تشغيل · قنوات · ترجمات · صور مصغرة · تنزيل شامل |
+| 🔗 **رابط مباشر** | أيّ ملفّ برابطه بـ wget أو aria2c، وقسم «الملفّات» يعرضه مصنّفاً بالنوع والامتداد مع بحث وترتيب وتجميع |
 
 ### معالجة الملفات المحلية
 | الميزة | التفاصيل |
@@ -251,7 +252,7 @@ bash <(curl -sL "https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd") --
 bash <(curl -sL https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd)
 
 # للنسخة الرسومية (يجب أن يكون Zenity مثبتاً)
-bash <(curl -sL https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd-gui.sh)
+bash <(curl -sL https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd-gui)
 ```
 
 #### متى تستخدم أي نسخة قديمة؟
@@ -314,7 +315,7 @@ app/
 
 | التقنية | الاستخدام |
 |---------|-----------|
-| **Electron 28** | إطار التطبيق المكتبي |
+| **Electron 45** | إطار التطبيق المكتبي |
 | **React 18** | واجهة المستخدم |
 | **Vite 5** | أداة البناء |
 | **Tailwind CSS 3** | التنسيق |

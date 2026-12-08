@@ -6,6 +6,8 @@ import {
   Info, ToggleLeft, ToggleRight, ChevronDown, ChevronUp
 } from 'lucide-react'
 import UrlInput from './UrlInput'
+import { mediaUrl } from '../library'
+import { readSettings } from '../settings'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function pad(n) { return String(Math.floor(n)).padStart(2, '0') }
@@ -134,7 +136,7 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
   const duration = fileInfo?.durationSeconds || 0
 
   useEffect(() => {
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     if (s.defaultPaths?.enabled && s.defaultPaths?.documents) setSavePath(s.defaultPaths.documents)
     else if (s.lastSaveDirs?.clip) setSavePath(s.lastSaveDirs.clip)
   }, [])
@@ -224,12 +226,13 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
       job = {
         bin: ytdlp,
         args: ['--download-sections', `*${start}-${end}`, '--force-keyframes-at-cuts',
-               '-o', `${savePath}/%(title)s_clip.%(ext)s`, '--', url]
+               '-o', `${savePath}/%(title)s_clip.%(ext)s`, '--', url.trim()]
       }
     } else {
       const ext  = convertMode ? outFormat : filePath.split('.').pop()
       const base = filePath.split('/').pop().replace(/\.[^/.]+$/, '')
-      const out  = `${savePath}/${base}_clip.${ext}`
+      // مقطعٌ ثانٍ من الملفِّ نفسِه لا يمحو الأوّل
+      const out  = await window.electronAPI.uniquePath(`${savePath}/${base}_clip.${ext}`)
       // encOpts comes from the constant outFormats table, so splitting it is safe
       const encOpts = (convertMode ? outFormats.find(f => f.id === outFormat)?.opts || '-c copy' : '-c copy')
         .split(' ').filter(Boolean)
@@ -240,14 +243,14 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
       }
     }
 
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     localStorage.setItem('gmd-settings', JSON.stringify({ ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), clip: savePath } }))
 
     await handleRunCommand(job, t('clip.title'), t('clip.trimming'), savePath)
   }
 
   // Media preview URL (media:// protocol serves local files)
-  const mediaUrl = filePath ? `media://${filePath}` : null
+  const mediaSrc = filePath ? mediaUrl(filePath) : null
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
@@ -329,7 +332,7 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
           )}
 
           {/* Media Preview */}
-          {mediaUrl && fileInfo && (
+          {mediaSrc && fileInfo && (
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }}
               className="rounded-xl overflow-hidden border border-dark-700/50 bg-dark-900">
               <div className="flex items-center gap-2 px-4 py-2 border-b border-dark-700/50 text-xs text-dark-400 uppercase tracking-wider">
@@ -338,10 +341,10 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
               </div>
               <div className="p-3">
                 {fileInfo.isVideo ? (
-                  <video key={mediaUrl} src={mediaUrl} controls
+                  <video key={mediaSrc} src={mediaSrc} controls
                     className="w-full rounded-lg max-h-44 bg-black" style={{ outline: 'none' }} />
                 ) : (
-                  <audio key={mediaUrl} src={mediaUrl} controls className="w-full" />
+                  <audio key={mediaSrc} src={mediaSrc} controls className="w-full" />
                 )}
               </div>
 

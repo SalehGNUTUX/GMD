@@ -10,6 +10,7 @@ import {
   loadPlaylists, createPlaylist, addToPlaylist, removeFromPlaylist,
   movePlaylistItem, renamePlaylist, deletePlaylist, formatSize,
 } from '../library'
+import { readSettings } from '../settings'
 
 /**
  * معرضُ ما نزّله البرنامج، كنسخةِ الهاتف.
@@ -42,7 +43,7 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
   const pendingTimer = useRef(null)
 
   const roots = useMemo(() => {
-    const s = JSON.parse(localStorage.getItem('gmd-settings') || '{}')
+    const s = readSettings()
     const list = [
       s.defaultPaths?.video, s.defaultPaths?.audio,
       s.lastSaveDirs?.video, s.lastSaveDirs?.audio,
