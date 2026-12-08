@@ -6,12 +6,12 @@
 ![GMD](https://github.com/SalehGNUTUX/GMD/blob/main/gmd-icon.png)
 
 **GNU Media Downloader** — واجهة رسومية حديثة لتنزيل وتحويل الوسائط على غنو/لينكس.  
-مبنية بـ **Electron 28 + React 18 + Tailwind CSS 3** مع دعم كامل للعربية والإنجليزية.
+مبنية بـ **Electron 45 + React 18 + Tailwind CSS 3** مع دعم كامل للعربية والإنجليزية.
 </div>
 
 <div align="center">
 
-![الإصدار](https://img.shields.io/badge/إصدار-26.9.0-brightgreen)
+![الإصدار](https://img.shields.io/badge/إصدار-26.12.1-brightgreen)
 ![الترخيص](https://img.shields.io/badge/ترخيص-GPL%20v3-blue)
 ![المنصة](https://img.shields.io/badge/منصة-غنو%2Fلينكس-green)
 ![المطور](https://img.shields.io/badge/المطور-GNUTUX-orange)
@@ -60,7 +60,8 @@
 | 📹 **تنزيل فيديو** | اختيار الجودة: أفضل متاحة، 1080p، 720p، 480p |
 | 🎵 **تنزيل صوت** | صيغ: MP3، M4A، OGG، OPUS، FLAC، WAV |
 | 🧠 **تنزيل وتحويل** | تنزيل وتحويل مباشر إلى أي صيغة |
-| ⚡ **خيارات إضافية** | قوائم تشغيل · قنوات · ترجمات · صور مصغرة · تنزيل شامل · روابط مباشرة بـ wget/aria2c |
+| ⚡ **خيارات إضافية** | قوائم تشغيل · قنوات · ترجمات · صور مصغرة · تنزيل شامل |
+| 🔗 **رابط مباشر** | أيّ ملفّ برابطه بـ wget أو aria2c، وقسم «الملفّات» يعرضه مصنّفاً بالنوع والامتداد مع بحث وترتيب وتجميع |
 
 ### معالجة الملفات المحلية
 | الميزة | التفاصيل |
@@ -166,9 +167,9 @@ npx electron-builder --linux rpm
 الحزم تُوضع في مجلد `dist-electron/`:
 ```
 app/dist-electron/
-├── GMD-26.9.1-x86_64.AppImage
-├── GMD-26.9.1-amd64.deb
-└── GMD-26.9.1-x86_64.rpm
+├── GMD-26.12.1-x86_64.AppImage
+├── GMD-26.12.1-amd64.deb
+└── GMD-26.12.1-x86_64.rpm
 ```
 
 > أسماءُ الحزمِ تختلفُ باختلافِ المعماريّةِ والصيغة: لاحقةُ المعماريّةِ في
@@ -178,21 +179,21 @@ app/dist-electron/
 
 ## 📥 تنزيل الحزم الجاهزة
 
-### الإصدار 26.9.0 (الأحدث · مستقرّ)
+### الإصدار 26.12.1 (الأحدث · مستقرّ)
 
 للحواسيبِ ذاتِ المعماريّةِ **x86_64**:
 
 | الحزمة | الرابط | التحقّق |
 |--------|--------|---------|
-| 🐧 **AppImage** | [GMD-26.9.0-x86_64.AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/GMD-26.9.0-x86_64.AppImage) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/SHA256SUMS-x64.txt) |
-| 🐧 **DEB** | [GMD-26.9.0-amd64.deb](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/GMD-26.9.0-amd64.deb) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/SHA256SUMS-x64.txt) |
-| 🐧 **RPM** | [GMD-26.9.0-x86_64.rpm](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/GMD-26.9.0-x86_64.rpm) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/SHA256SUMS-x64.txt) |
+| 🐧 **AppImage** | [GMD-26.12.1-x86_64.AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-x86_64.AppImage) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
+| 🐧 **DEB** | [GMD-26.12.1-amd64.deb](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-amd64.deb) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
+| 🐧 **RPM** | [GMD-26.12.1-x86_64.rpm](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-x86_64.rpm) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
 
 وللمعماريّةِ **arm64**:
-[AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/GMD-26.9.0-arm64.AppImage) ·
-[DEB](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/GMD-26.9.0-arm64.deb) ·
-[RPM](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/GMD-26.9.0-aarch64.rpm) ·
-[SHA256SUMS-arm64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.9.0/SHA256SUMS-arm64.txt)
+[AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-arm64.AppImage) ·
+[DEB](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-arm64.deb) ·
+[RPM](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-aarch64.rpm) ·
+[SHA256SUMS-arm64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-arm64.txt)
 
 > وأحدثُ إصدارٍ دائماً في [صفحة الإصدارات](https://github.com/SalehGNUTUX/GMD/releases/latest).
 
@@ -251,7 +252,7 @@ bash <(curl -sL "https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd") --
 bash <(curl -sL https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd)
 
 # للنسخة الرسومية (يجب أن يكون Zenity مثبتاً)
-bash <(curl -sL https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd-gui.sh)
+bash <(curl -sL https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd-gui)
 ```
 
 #### متى تستخدم أي نسخة قديمة؟
@@ -314,7 +315,7 @@ app/
 
 | التقنية | الاستخدام |
 |---------|-----------|
-| **Electron 28** | إطار التطبيق المكتبي |
+| **Electron 45** | إطار التطبيق المكتبي |
 | **React 18** | واجهة المستخدم |
 | **Vite 5** | أداة البناء |
 | **Tailwind CSS 3** | التنسيق |

@@ -14,9 +14,37 @@ SELF_PATH="$BIN_DIR/gmd-gui"
 YTDLP="$BIN_DIR/yt-dlp"
 UPDATE_MARKER="$HOME/.config/gmd_last_update"
 DESKTOP_MARKER="$HOME/.config/gmd_desktop_installed"
-REPO_RAW_URL="https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd-gui"
 LOG_FILE="$HOME/.config/gmd_gui.log"
 mkdir -p "$(dirname "$UPDATE_MARKER")"
+
+# ----------------------------
+# جلبُ نسخةٍ موثَّقةٍ من آخرِ إصدارٍ منشور
+# ----------------------------
+# كانَ التحديثُ يجلبُ الملفَّ من فرعِ main بلا أيِّ تحقّقٍ ثمّ يُشغِّلُه: كلُّ دفعةٍ
+# إلى الفرعِ — خطأً كانت أو عبثاً — تصلُ إلى كلِّ مستخدمٍ فوراً. والآنَ يُجلَبُ
+# الملفُّ من آخرِ إصدارٍ مستقرٍّ منشور، ويُطابَقُ بمجموعِ SHA-256 الذي تنشرُه
+# الآليّةُ معه (`SHA256SUMS-scripts.txt`)، ويُفحَصُ نحوُه بـ`bash -n` — وما خالفَ
+# شيئاً من ذلك لا يُثبَّت.
+RELEASE_DL="https://github.com/SalehGNUTUX/GMD/releases/latest/download"
+
+# fetch_verified NAME OUT — يكتبُ الملفَّ الموثَّقَ في OUT، ويعودُ بغيرِ الصفرِ إن تعذّر
+fetch_verified() {
+    local name="$1" out="$2" dir want got
+    dir=$(mktemp -d) || return 1
+    if ! curl -fsSL --proto '=https' "$RELEASE_DL/$name" -o "$dir/$name" 2>/dev/null \
+       || ! curl -fsSL --proto '=https' "$RELEASE_DL/SHA256SUMS-scripts.txt" -o "$dir/sums" 2>/dev/null; then
+        rm -rf "$dir"; return 1
+    fi
+    want=$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1; exit }' "$dir/sums")
+    got=$(sha256sum "$dir/$name" | cut -d' ' -f1)
+    if [[ -z "$want" || "$want" != "$got" ]] || ! bash -n "$dir/$name" 2>/dev/null; then
+        rm -rf "$dir"; return 2
+    fi
+    cp "$dir/$name" "$out" && chmod a+rx "$out"
+    local rc=$?
+    rm -rf "$dir"
+    return $rc
+}
 
 # ----------------------------
 # اللغة الافتراضية
@@ -87,28 +115,41 @@ msg_confirm() {
 # ----------------------------
 # شريط تقدم يعرض مخرجات yt-dlp الحقيقية سطراً بسطر
 # ----------------------------
+# run_with_progress TITLE TEXT CMD [ARG...]
+#
+# الأمرُ وُسَطاءُ منفصلةٌ تُنفَّذُ كما هي، لا نصٌّ يُمرَّرُ إلى `eval`: كانَ الرابطُ
+# واسمُ الملفِّ يُلصَقانِ في نصِّ الأمرِ بينَ علاماتِ تنصيص، فرابطٌ فيه `$(...)` أو
+# ملفٌّ اسمُه كذلك — وعناوينُ المقاطعِ تصيرُ أسماءَ ملفّات — يُنفَّذُ أمراً على جهازِ
+# المستخدم.
+#
+# والنجاحُ رمزُ خروجِ الأمرِ نفسِه، لا البحثُ عن كلمةِ «error» في السجلّ: yt-dlp
+# وffmpeg يطبعانِها على تحذيرٍ يُتجاوَزُ ثمّ ينجحان.
 run_with_progress() {
     local TITLE="$1"
     local TEXT="$2"
-    local CMD="$3"
+    shift 2
     local LOG="$LOG_FILE"
-    local PIPE
-    PIPE=$(mktemp -u /tmp/gmd_pipe_XXXXXX)
-    mkfifo "$PIPE"
+    # الأنبوبُ في مجلَّدٍ خاصٍّ أنشأَه mktemp: `mktemp -u` يُعيدُ اسماً لا ملفّاً، وبينَه
+    # وبينَ mkfifo فُسحةٌ يسبقُ فيها غيرُنا إلى الاسمِ في /tmp
+    local WORK PIPE STATUS_FILE
+    WORK=$(mktemp -d /tmp/gmd_run_XXXXXX) || return 1
+    PIPE="$WORK/pipe"
+    STATUS_FILE="$WORK/status"
+    mkfifo "$PIPE" || { rm -rf "$WORK"; return 1; }
 
-    # تنفيذ الأمر مع إرسال مخرجاته للـ pipe
     (
-        eval "$CMD" 2>&1 | tee "$LOG" | while IFS= read -r LINE; do
+        "$@" 2>&1 | tee "$LOG" | while IFS= read -r LINE; do
             # تنظيف السطر من رموز ANSI وإرساله لـ zenity
-            CLEAN=$(echo "$LINE" | sed 's/\x1B\[[0-9;]*[mK]//g' | tr -d '\r')
+            CLEAN=$(printf '%s' "$LINE" | sed 's/\x1B\[[0-9;]*[mK]//g' | tr -d '\r')
             # إذا كان سطر تقدم yt-dlp (يحتوي على %)
-            if echo "$CLEAN" | grep -q '%'; then
-                PCT=$(echo "$CLEAN" | grep -oP '\d+\.\d+(?=%)' | tail -1 | cut -d. -f1)
+            if [[ "$CLEAN" == *%* ]]; then
+                PCT=$(printf '%s' "$CLEAN" | grep -oP '\d+\.\d+(?=%)' | tail -1 | cut -d. -f1)
                 [[ -n "$PCT" && "$PCT" -le 100 ]] && echo "$PCT"
             fi
             # إرسال النص كتعليق يظهر في نافذة التقدم
-            echo "# $CLEAN"
+            printf '# %s\n' "$CLEAN"
         done
+        echo "${PIPESTATUS[0]}" > "$STATUS_FILE"
         echo "100"
     ) > "$PIPE" &
     local BG_PID=$!
@@ -125,11 +166,10 @@ run_with_progress() {
         < "$PIPE" 2>/dev/null
 
     wait "$BG_PID" 2>/dev/null
-    rm -f "$PIPE"
-
-    # كود الخروج الحقيقي من السجل (0 إذا اكتمل بنجاح)
-    grep -qiE "error|ERROR|فشل|failed" "$LOG" 2>/dev/null && return 1
-    return 0
+    local CODE
+    CODE=$(cat "$STATUS_FILE" 2>/dev/null || echo 1)
+    rm -rf "$WORK"
+    [[ "$CODE" == "0" ]]
 }
 
 # ----------------------------
@@ -327,10 +367,14 @@ do_download_video() {
 
     SAVE_PATH=$(choose_save_path)
 
+    # خياراتُ الفرزِ من جدولٍ ثابتٍ في choose_video_quality، فتقسيمُها بالفراغِ آمن
+    local -a SORT_ARGS=()
+    read -ra SORT_ARGS <<< "$SORT_OPT"
+
     run_with_progress \
         "$(t 'تنزيل فيديو' 'Download Video')" \
         "$(t '⬇️ جاري تنزيل الفيديو...' '⬇️ Downloading video...')" \
-        "\"$YTDLP\" -f \"$FORMAT\" $SORT_OPT -o \"$SAVE_PATH/%(title)s.%(ext)s\" \"$URL\""
+        "$YTDLP" -f "$FORMAT" "${SORT_ARGS[@]}" -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL"
 
     local STATUS=$?
     show_result "$STATUS"
@@ -349,10 +393,14 @@ do_download_audio() {
 
     SAVE_PATH=$(choose_save_path)
 
+    # من جدولِ choose_audio_format الثابت
+    local -a AUDIO_ARGS=()
+    read -ra AUDIO_ARGS <<< "$AUDIO_OPTS"
+
     run_with_progress \
         "$(t 'تنزيل صوت' 'Download Audio')" \
         "$(t '🎵 جاري تنزيل الصوت...' '🎵 Downloading audio...')" \
-        "\"$YTDLP\" $AUDIO_OPTS -o \"$SAVE_PATH/%(title)s.%(ext)s\" \"$URL\""
+        "$YTDLP" "${AUDIO_ARGS[@]}" -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL"
 
     local STATUS=$?
     show_result "$STATUS"
@@ -372,20 +420,22 @@ do_download_convert() {
     SAVE_PATH=$(choose_save_path)
 
     # تحديد الأمر حسب النوع
-    local CMD
+    local -a CMD=()
     if [[ "$EXT" == "mp4" || "$EXT" == "webm" ]]; then
         local FORMAT QSEL SORT_OPT
+        local -a SORT_ARGS=()
         QSEL=$(choose_video_quality) || return 0
         FORMAT="${QSEL%%|*}"; SORT_OPT="${QSEL#*|}"
-        CMD="\"$YTDLP\" -f \"$FORMAT\" $SORT_OPT --merge-output-format $EXT -o \"$SAVE_PATH/%(title)s.%(ext)s\" \"$URL\""
+        read -ra SORT_ARGS <<< "$SORT_OPT"
+        CMD=("$YTDLP" -f "$FORMAT" "${SORT_ARGS[@]}" --merge-output-format "$EXT" -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL")
     else
-        CMD="\"$YTDLP\" --extract-audio --audio-format $EXT --audio-quality 0 -o \"$SAVE_PATH/%(title)s.%(ext)s\" \"$URL\""
+        CMD=("$YTDLP" --extract-audio --audio-format "$EXT" --audio-quality 0 -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL")
     fi
 
     run_with_progress \
         "$(t 'تنزيل وتحويل' 'Download & Convert')" \
         "$(t '🧠 جاري التنزيل والتحويل الذكي...' '🧠 Smart downloading and converting...')" \
-        "$CMD"
+        "${CMD[@]}"
 
     local STATUS=$?
     show_result "$STATUS"
@@ -408,11 +458,19 @@ do_convert_media() {
     BASENAME=$(basename "$FILE")
     NAME="${BASENAME%.*}"
     OUTPUT_FILE="$SAVE_PATH/${NAME}.${EXT}"
+    # اسمٌ قائمٌ لا يُدهَسُ بـ-y — وقد يكونُ هو الأصلَ نفسَه
+    local N=1
+    while [[ -e "$OUTPUT_FILE" ]]; do
+        OUTPUT_FILE="$SAVE_PATH/${NAME} (${N}).${EXT}"; N=$((N + 1))
+    done
+    # من جدولِ choose_conversion_format الثابت
+    local -a CONV_ARGS=()
+    read -ra CONV_ARGS <<< "$CONV_OPTS"
 
     run_with_progress \
         "$(t 'تحويل وسائط' 'Convert Media')" \
         "$(t '🔄 جاري التحويل...' '🔄 Converting...')" \
-        "ffmpeg -i \"$FILE\" $CONV_OPTS \"$OUTPUT_FILE\" -y"
+        ffmpeg -i "$FILE" "${CONV_ARGS[@]}" -y "$OUTPUT_FILE"
 
     local STATUS=$?
     if [[ "$STATUS" == "0" && -f "$OUTPUT_FILE" ]]; then
@@ -469,14 +527,15 @@ do_clip_media() {
     local SAVE_PATH
     SAVE_PATH=$(choose_save_path)
 
-    local CMD TITLE TEXT
+    local TITLE TEXT
+    local -a CMD=()
 
     if [[ "$CLIP_TYPE" == *"$(t 'من رابط' 'From URL')"* ]]; then
         local URL
         URL=$(get_url) || return 0
         TITLE="$(t 'قص من رابط' 'Trim from URL')"
         TEXT="$(t '✂️ جاري القص والتنزيل...' '✂️ Trimming and downloading...')"
-        CMD="\"$YTDLP\" --download-sections \"*${START_TIME}-${END_TIME}\" --force-keyframes-at-cuts -o \"$SAVE_PATH/%(title)s_clip.%(ext)s\" \"$URL\""
+        CMD=("$YTDLP" --download-sections "*${START_TIME}-${END_TIME}" --force-keyframes-at-cuts -o "$SAVE_PATH/%(title)s_clip.%(ext)s" -- "$URL")
     else
         local FILE
         FILE=$(choose_local_file) || return 0
@@ -484,12 +543,14 @@ do_clip_media() {
         BNAME=$(basename "$FILE")
         EXT_F="${BNAME##*.}"
         OUT="$SAVE_PATH/${BNAME%.*}_clip.$EXT_F"
+        local N=1
+        while [[ -e "$OUT" ]]; do OUT="$SAVE_PATH/${BNAME%.*}_clip (${N}).$EXT_F"; N=$((N + 1)); done
         TITLE="$(t 'قص ملف' 'Trim File')"
         TEXT="$(t '✂️ جاري القص...' '✂️ Trimming...')"
-        CMD="ffmpeg -ss \"$START_TIME\" -to \"$END_TIME\" -i \"$FILE\" -c copy \"$OUT\" -y"
+        CMD=(ffmpeg -ss "$START_TIME" -to "$END_TIME" -i "$FILE" -c copy -y "$OUT")
     fi
 
-    run_with_progress "$TITLE" "$TEXT" "$CMD"
+    run_with_progress "$TITLE" "$TEXT" "${CMD[@]}"
     local STATUS=$?
     show_result "$STATUS"
     [[ "$STATUS" == "0" ]] && open_folder "$SAVE_PATH"
@@ -590,21 +651,17 @@ EOF
 # تحديث GMD-GUI
 # ----------------------------
 update_gmd_gui() {
-    local BACKUP="${SELF_PATH}.bak"
-    cp "$SELF_PATH" "$BACKUP" 2>/dev/null || true
-
     local TMP
-    TMP=$(mktemp /tmp/gmd_gui_update.XXXXXX)
+    TMP=$(mktemp "$BIN_DIR/.gmd-gui-update.XXXXXX") || return 1
 
     run_with_progress \
         "$(t 'تحديث GMD-GUI' 'Update GMD-GUI')" \
-        "$(t '⬆️ جاري تحميل أحدث نسخة...' '⬆️ Downloading latest version...')" \
-        "curl -fsSL \"$REPO_RAW_URL\" -o \"$TMP\""
+        "$(t '⬆️ جاري تحميل أحدث نسخة والتحقّق منها...' '⬆️ Downloading and verifying the latest version...')" \
+        fetch_verified gmd-gui "$TMP"
 
-    if [[ -s "$TMP" ]]; then
-        chmod +x "$TMP"
-        mv "$TMP" "$SELF_PATH"
-        rm -f "$BACKUP"
+    if [[ -s "$TMP" ]] && bash -n "$TMP" 2>/dev/null; then
+        # النقلُ داخلَ المجلَّدِ نفسِه ذرّيّ: لا لحظةَ يكونُ فيها البرنامجُ نصفَ مكتوب
+        mv -f "$TMP" "$SELF_PATH"
         echo "$(date +%s)" > "$UPDATE_MARKER"
         zrun --info \
              --text="✅ $(t 'تم تحديث GMD-GUI بنجاح!\nسيُعاد تشغيل البرنامج الآن.' 'GMD-GUI updated successfully!\nThe program will now restart.')" \
@@ -613,8 +670,7 @@ update_gmd_gui() {
         exec "$SELF_PATH"
     else
         rm -f "$TMP"
-        [[ -f "$BACKUP" ]] && mv "$BACKUP" "$SELF_PATH"
-        msg_error "$(t 'فشل التحديث.\nتم استعادة النسخة السابقة.' 'Update failed.\nPrevious version restored.')"
+        msg_error "$(t 'تعذّر التحديث: لم تُجلَب نسخةٌ موثَّقةٌ من آخرِ إصدار.\nالنسخةُ الحاليّةُ باقيةٌ كما هي.' 'Update failed: no verified copy could be fetched from the latest release.\nThe current version is unchanged.')"
     fi
 }
 
@@ -656,7 +712,10 @@ install_yt_dlp() {
     run_with_progress \
         "$(t 'تثبيت yt-dlp' 'Install yt-dlp')" \
         "$(t '⬇️ جاري تثبيت yt-dlp...' '⬇️ Installing yt-dlp...')" \
-        "curl -fsSL 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp' -o \"$YTDLP\" && chmod a+rx \"$YTDLP\""
+        curl -fsSL --proto '=https' 'https://github.com/yt-dlp/yt-dlp/releases/latest/download/yt-dlp' -o "$YTDLP.part" \
+        && chmod a+rx "$YTDLP.part" && mv -f "$YTDLP.part" "$YTDLP"
+    # انقطاعٌ في منتصفِه لا يتركُ ملفّاً مبتوراً باسمِ yt-dlp يُظَنُّ سليماً
+    rm -f "$YTDLP.part"
 
     if [[ ! -x "$YTDLP" ]]; then
         msg_error "$(t 'فشل تثبيت yt-dlp.\nتحقق من اتصالك بالإنترنت.' 'Failed to install yt-dlp.\nCheck your internet connection.')"
@@ -685,9 +744,10 @@ if [[ "${1:-}" == "--install" ]]; then
     echo "⬇️  جاري تثبيت GMD-GUI..."
     mkdir -p "$BIN_DIR"
 
-    local_tmp=$(mktemp /tmp/gmd_gui_install.XXXXXX)
-    if curl -fsSL "$REPO_RAW_URL" -o "$local_tmp" 2>/dev/null && [[ -s "$local_tmp" ]]; then
-        mv "$local_tmp" "$SELF_PATH"
+    local_tmp=$(mktemp "$BIN_DIR/.gmd-gui-install.XXXXXX")
+    # النسخةُ الموثَّقةُ من آخرِ إصدارٍ أوّلاً، وإلّا فالملفُّ الذي يُشغَّلُ الآن
+    if fetch_verified gmd-gui "$local_tmp" && [[ -s "$local_tmp" ]]; then
+        mv -f "$local_tmp" "$SELF_PATH"
     elif [[ -f "$0" && -s "$0" ]]; then
         cp "$0" "$SELF_PATH"
         rm -f "$local_tmp"
@@ -786,7 +846,7 @@ do_settings() {
             run_with_progress \
                 "$(t 'تحديث yt-dlp' 'Update yt-dlp')" \
                 "$(t '🔄 جاري تحديث yt-dlp...' '🔄 Updating yt-dlp...')" \
-                "\"$YTDLP\" -U"
+                "$YTDLP" -U
             show_result "$?"
             ;;
         UPDATE)   update_gmd_gui ;;
@@ -823,7 +883,8 @@ do_extra_options() {
 
     [[ -z "$CHOICE" ]] && return 0
 
-    local URL SAVE_PATH CMD TITLE TEXT
+    local URL SAVE_PATH TITLE TEXT
+    local -a CMD=()
 
     URL=$(get_url) || return 0
     SAVE_PATH=$(choose_save_path)
@@ -832,34 +893,34 @@ do_extra_options() {
         PLAYLIST)
             TITLE="$(t 'تنزيل قائمة التشغيل' 'Download Playlist')"
             TEXT="$(t '📋 جاري تنزيل قائمة التشغيل...' '📋 Downloading playlist...')"
-            CMD="\"$YTDLP\" -o \"$SAVE_PATH/%(playlist_title)s/%(title)s.%(ext)s\" \"$URL\""
+            CMD=("$YTDLP" -o "$SAVE_PATH/%(playlist_title)s/%(title)s.%(ext)s" -- "$URL")
             ;;
         CHANNEL)
             TITLE="$(t 'تنزيل القناة' 'Download Channel')"
             TEXT="$(t '📺 جاري تنزيل مقاطع القناة...' '📺 Downloading channel videos...')"
-            CMD="\"$YTDLP\" -o \"$SAVE_PATH/%(uploader)s/%(title)s.%(ext)s\" \"$URL\""
+            CMD=("$YTDLP" -o "$SAVE_PATH/%(uploader)s/%(title)s.%(ext)s" -- "$URL")
             ;;
         SUBS)
             TITLE="$(t 'تنزيل الترجمات' 'Download Subtitles')"
             TEXT="$(t '💬 جاري تنزيل الترجمات...' '💬 Downloading subtitles...')"
-            CMD="\"$YTDLP\" --write-auto-sub --skip-download -o \"$SAVE_PATH/%(title)s\" \"$URL\""
+            CMD=("$YTDLP" --write-auto-sub --skip-download -o "$SAVE_PATH/%(title)s" -- "$URL")
             ;;
         THUMBS)
             TITLE="$(t 'تنزيل الصور المصغرة' 'Download Thumbnails')"
             TEXT="$(t '🖼️ جاري تنزيل الصور المصغرة...' '🖼️ Downloading thumbnails...')"
-            CMD="\"$YTDLP\" --write-thumbnail --skip-download -o \"$SAVE_PATH/%(title)s\" \"$URL\""
+            CMD=("$YTDLP" --write-thumbnail --skip-download -o "$SAVE_PATH/%(title)s" -- "$URL")
             ;;
         COMPLETE)
             local COMPLETE_DIR="$SAVE_PATH/complete_$(date +%Y%m%d_%H%M%S)"
             mkdir -p "$COMPLETE_DIR"
             TITLE="$(t 'تنزيل شامل' 'Complete Package')"
             TEXT="$(t '📦 جاري التنزيل الشامل...' '📦 Downloading complete package...')"
-            CMD="\"$YTDLP\" -f 'bestvideo+bestaudio/best' --write-thumbnail --write-sub --write-auto-sub --all-subs --write-description --write-info-json -o \"$COMPLETE_DIR/%(title)s.%(ext)s\" \"$URL\""
+            CMD=("$YTDLP" -f 'bestvideo+bestaudio/best' --write-thumbnail --write-sub --write-auto-sub --all-subs --write-description --write-info-json -o "$COMPLETE_DIR/%(title)s.%(ext)s" -- "$URL")
             SAVE_PATH="$COMPLETE_DIR"
             ;;
     esac
 
-    run_with_progress "$TITLE" "$TEXT" "$CMD"
+    run_with_progress "$TITLE" "$TEXT" "${CMD[@]}"
     local STATUS=$?
     show_result "$STATUS"
     [[ "$STATUS" == "0" ]] && open_folder "$SAVE_PATH"

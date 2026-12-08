@@ -6,6 +6,35 @@
 set -uo pipefail
 
 # ----------------------------
+# جلبُ نسخةٍ موثَّقةٍ من آخرِ إصدارٍ منشور
+# ----------------------------
+# كانَ التحديثُ يجلبُ الملفَّ من فرعِ main بلا أيِّ تحقّقٍ ثمّ يُشغِّلُه: كلُّ دفعةٍ
+# إلى الفرعِ — خطأً كانت أو عبثاً — تصلُ إلى كلِّ مستخدمٍ فوراً. والآنَ يُجلَبُ
+# الملفُّ من آخرِ إصدارٍ مستقرٍّ منشور، ويُطابَقُ بمجموعِ SHA-256 الذي تنشرُه
+# الآليّةُ معه (`SHA256SUMS-scripts.txt`)، ويُفحَصُ نحوُه بـ`bash -n` — وما خالفَ
+# شيئاً من ذلك لا يُثبَّت.
+RELEASE_DL="https://github.com/SalehGNUTUX/GMD/releases/latest/download"
+
+# fetch_verified NAME OUT — يكتبُ الملفَّ الموثَّقَ في OUT، ويعودُ بغيرِ الصفرِ إن تعذّر
+fetch_verified() {
+    local name="$1" out="$2" dir want got
+    dir=$(mktemp -d) || return 1
+    if ! curl -fsSL --proto '=https' "$RELEASE_DL/$name" -o "$dir/$name" 2>/dev/null \
+       || ! curl -fsSL --proto '=https' "$RELEASE_DL/SHA256SUMS-scripts.txt" -o "$dir/sums" 2>/dev/null; then
+        rm -rf "$dir"; return 1
+    fi
+    want=$(awk -v n="$name" '$2 == n || $2 == "*" n { print $1; exit }' "$dir/sums")
+    got=$(sha256sum "$dir/$name" | cut -d' ' -f1)
+    if [[ -z "$want" || "$want" != "$got" ]] || ! bash -n "$dir/$name" 2>/dev/null; then
+        rm -rf "$dir"; return 2
+    fi
+    cp "$dir/$name" "$out" && chmod a+rx "$out"
+    local rc=$?
+    rm -rf "$dir"
+    return $rc
+}
+
+# ----------------------------
 # الشعار
 # ----------------------------
 show_logo() {
@@ -95,10 +124,10 @@ if [[ "${1:-}" == "--install" || "${1:-}" == "--install-desktop" ]]; then
     mkdir -p ~/.local/bin
 
     # تحميل مباشر من المستودع دائماً لضمان أحدث نسخة
-    local_tmp=$(mktemp /tmp/gmd_install.XXXXXX)
-    if curl -fsSL "https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd" \
-            -o "$local_tmp" 2>/dev/null && [[ -s "$local_tmp" ]]; then
-        mv "$local_tmp" ~/.local/bin/gmd
+    local_tmp=$(mktemp ~/.local/bin/.gmd-install.XXXXXX)
+    # النسخةُ الموثَّقةُ من آخرِ إصدارٍ أوّلاً، وإلّا فالملفُّ الذي يُشغَّلُ الآن
+    if fetch_verified gmd "$local_tmp" && [[ -s "$local_tmp" ]]; then
+        mv -f "$local_tmp" ~/.local/bin/gmd
     elif [[ -f "$0" && -s "$0" ]]; then
         cp "$0" ~/.local/bin/gmd
         rm -f "$local_tmp"
@@ -142,11 +171,10 @@ fi
 # ----------------------------
 if [[ "${1:-}" == "--update" ]]; then
     echo "⬇️  جاري تحديث GMD..."
-    local_tmp=$(mktemp /tmp/gmd_update.XXXXXX)
-    if curl -fsSL "https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd" \
-            -o "$local_tmp" 2>/dev/null && [[ -s "$local_tmp" ]]; then
-        mv "$local_tmp" ~/.local/bin/gmd
-        chmod +x ~/.local/bin/gmd
+    mkdir -p ~/.local/bin
+    local_tmp=$(mktemp ~/.local/bin/.gmd-update.XXXXXX)
+    if fetch_verified gmd "$local_tmp" && [[ -s "$local_tmp" ]]; then
+        mv -f "$local_tmp" ~/.local/bin/gmd
     elif [[ -f "$0" && -s "$0" ]]; then
         cp "$0" ~/.local/bin/gmd.tmp
         chmod +x ~/.local/bin/gmd.tmp
@@ -494,29 +522,22 @@ update_yt_dlp() {
 # ----------------------------
 # تحديث البرنامج نفسه تلقائيًا
 # ----------------------------
-REPO_RAW_URL="https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd"
-
-# دالة مشتركة لتحميل أحدث نسخة من المستودع
+# دالة مشتركة لتحميل أحدث نسخة موثَّقة — انظر fetch_verified في رأس الملفّ
 _download_latest_gmd() {
   local DEST="$1"
   local TMP_FILE
-  TMP_FILE=$(mktemp /tmp/gmd_update.XXXXXX)
-  echo "$ICON_DOWNLOAD جاري تحميل أحدث نسخة من المستودع..."
-  if curl -fsSL "$REPO_RAW_URL" -o "$TMP_FILE" 2>/dev/null; then
-    if [[ -s "$TMP_FILE" ]]; then
-      chmod a+rx "$TMP_FILE"
-      mv "$TMP_FILE" "$DEST"
-      return 0
-    else
-      rm -f "$TMP_FILE"
-      echo "$ICON_ERROR الملف الذي تم تحميله فارغ."
-      return 1
-    fi
-  else
-    rm -f "$TMP_FILE"
-    echo "$ICON_ERROR فشل الاتصال بالمستودع. تحقق من الإنترنت."
-    return 1
-  fi
+  TMP_FILE=$(mktemp "$(dirname "$DEST")/.gmd-update.XXXXXX") || return 1
+  echo "$ICON_DOWNLOAD جاري تحميل أحدث نسخة من آخرِ إصدارٍ والتحقّقُ منها..."
+  fetch_verified gmd "$TMP_FILE"
+  case $? in
+    0) mv -f "$TMP_FILE" "$DEST"; return 0 ;;
+    2) rm -f "$TMP_FILE"
+       echo "$ICON_ERROR النسخة المُحمَّلة لا تطابق مجموعَها المنشور — لم تُثبَّت."
+       return 1 ;;
+    *) rm -f "$TMP_FILE"
+       echo "$ICON_ERROR تعذّر جلبُ النسخة الموثَّقة. تحقق من الإنترنت."
+       return 1 ;;
+  esac
 }
 
 # تحديث تلقائي عند بدء التشغيل (كل 7 أيام)
@@ -528,12 +549,11 @@ self_update() {
   if (( diff >= 7 )); then
     echo "$ICON_INFO التحقق من وجود تحديثات..."
     local TMP_FILE
-    TMP_FILE=$(mktemp /tmp/gmd_check.XXXXXX)
-    if curl -fsSL "$REPO_RAW_URL" -o "$TMP_FILE" 2>/dev/null && [[ -s "$TMP_FILE" ]]; then
+    TMP_FILE=$(mktemp "$(dirname "$SELF_PATH")/.gmd-check.XXXXXX") || return 0
+    if fetch_verified gmd "$TMP_FILE" && [[ -s "$TMP_FILE" ]]; then
       if ! cmp -s "$SELF_PATH" "$TMP_FILE" 2>/dev/null; then
         echo "$ICON_DOWNLOAD تحديث GMD إلى النسخة الأحدث..."
-        chmod a+rx "$TMP_FILE"
-        mv "$TMP_FILE" "$SELF_PATH"
+        mv -f "$TMP_FILE" "$SELF_PATH"
         echo "$now" > "$UPDATE_MARKER"
         echo "$ICON_SUCCESS تم تحديث GMD بنجاح! جاري إعادة التشغيل..."
         sleep 1
@@ -837,7 +857,7 @@ clip_media() {
         echo "$ICON_DOWNLOAD جاري التنزيل والقص..."
         "$YTDLP" --download-sections "*${START_TIME}-${END_TIME}" \
           --force-keyframes-at-cuts \
-          -o "$SAVE_PATH/%(title)s_clip.%(ext)s" "$URL"
+          -o "$SAVE_PATH/%(title)s_clip.%(ext)s" -- "$URL"
         echo "$ICON_SUCCESS تم القص بنجاح!"
         [[ -n "$FILE_MANAGER" ]] && $FILE_MANAGER "$SAVE_PATH" 2>/dev/null
         ;;
@@ -885,7 +905,7 @@ show_media_info() {
   URL=$(get_url) || return 1
   echo "$ICON_INFO2 جاري جلب معلومات الوسائط..."
   local INFO
-  INFO=$("$YTDLP" --dump-json "$URL" 2>/dev/null) || true
+  INFO=$("$YTDLP" --dump-json -- "$URL" 2>/dev/null) || true
   if [[ -n "$INFO" ]]; then
     echo "$INFO" | python3 -c "
 import json, sys
@@ -927,7 +947,7 @@ download_and_convert() {
   echo "$ICON_SMART جاري التحليل والتنزيل الذكي..."
   local INFO_FILE
   INFO_FILE=$(mktemp)
-  "$YTDLP" --dump-json "$URL" > "$INFO_FILE" 2>/dev/null || true
+  "$YTDLP" --dump-json -- "$URL" > "$INFO_FILE" 2>/dev/null || true
 
   if [[ -s "$INFO_FILE" ]]; then
     local ORIG_EXT TITLE
@@ -940,7 +960,7 @@ download_and_convert() {
       echo "$ICON_DOWNLOAD جاري التنزيل مباشرة..."
       if [[ "$EXT" == "mp4" || "$EXT" == "webm" ]]; then
         choose_video_quality || { rm -f "$INFO_FILE"; return 1; }
-        "$YTDLP" -f "$FORMAT" $SORT_OPT -o "$SAVE_PATH/${TITLE}.%(ext)s" "$URL"
+        "$YTDLP" -f "$FORMAT" $SORT_OPT -o "$SAVE_PATH/${TITLE}.%(ext)s" -- "$URL"
       else
         local AO
         case $EXT in
@@ -951,14 +971,14 @@ download_and_convert() {
           flac) AO="--extract-audio --audio-format flac";;
           *) AO="--extract-audio --audio-format mp3";;
         esac
-        "$YTDLP" $AO -o "$SAVE_PATH/${TITLE}.%(ext)s" "$URL"
+        "$YTDLP" $AO -o "$SAVE_PATH/${TITLE}.%(ext)s" -- "$URL"
       fi
     else
       echo "$ICON_INFO الملف الأصلي بصيغة $ORIG_EXT، سيتم تحويله إلى $EXT"
       local TEMP_DIR
       TEMP_DIR=$(mktemp -d)
       echo "$ICON_DOWNLOAD جاري التنزيل المؤقت..."
-      "$YTDLP" -f "best" -o "$TEMP_DIR/%(title)s.%(ext)s" "$URL"
+      "$YTDLP" -f "best" -o "$TEMP_DIR/%(title)s.%(ext)s" -- "$URL"
       local DOWNLOADED_FILE
       DOWNLOADED_FILE=$(find "$TEMP_DIR" -type f -name "*.$ORIG_EXT" 2>/dev/null | head -1)
       [[ -z "$DOWNLOADED_FILE" ]] && \
@@ -989,7 +1009,7 @@ download_and_convert() {
     echo "$ICON_ERROR لا يمكن الحصول على معلومات الملف. جاري التنزيل المباشر..."
     if [[ "$EXT" == "mp4" || "$EXT" == "webm" ]]; then
       choose_video_quality || { rm -f "$INFO_FILE"; return 1; }
-      "$YTDLP" -f "$FORMAT" $SORT_OPT -o "$SAVE_PATH/%(title)s.%(ext)s" "$URL"
+      "$YTDLP" -f "$FORMAT" $SORT_OPT -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL"
     else
       local AO2
       case $EXT in
@@ -1000,7 +1020,7 @@ download_and_convert() {
         flac) AO2="--extract-audio --audio-format flac";;
         *) AO2="--extract-audio --audio-format mp3";;
       esac
-      "$YTDLP" $AO2 -o "$SAVE_PATH/%(title)s.%(ext)s" "$URL"
+      "$YTDLP" $AO2 -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL"
     fi
     rm -f "$INFO_FILE"
   fi
@@ -1024,7 +1044,7 @@ download_video() {
   choose_save_path || return 1
 
   echo "$ICON_DOWNLOAD جاري تحميل الفيديو..."
-  "$YTDLP" -f "$FORMAT" $SORT_OPT $EXT_OPT -o "$SAVE_PATH/%(title)s.%(ext)s" "$URL"
+  "$YTDLP" -f "$FORMAT" $SORT_OPT $EXT_OPT -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL"
 
   local OUTPUT_FILE
   OUTPUT_FILE=$(find "$SAVE_PATH" -type f -newer /proc/self 2>/dev/null | head -1)
@@ -1043,7 +1063,7 @@ download_audio() {
   choose_save_path || return 1
 
   echo "$ICON_AUDIO جاري تحميل الصوت..."
-  "$YTDLP" $AUDIO_OPTS -o "$SAVE_PATH/%(title)s.%(ext)s" "$URL"
+  "$YTDLP" $AUDIO_OPTS -o "$SAVE_PATH/%(title)s.%(ext)s" -- "$URL"
 
   local OUTPUT_FILE
   OUTPUT_FILE=$(find "$SAVE_PATH" -type f -newer /proc/self 2>/dev/null | head -1)
@@ -1117,25 +1137,25 @@ extra_download_options() {
         local URL; URL=$(get_url) || continue
         choose_save_path || continue
         echo "$ICON_DOWNLOAD جاري تنزيل قائمة التشغيل..."
-        "$YTDLP" -o "$SAVE_PATH/%(playlist_title)s/%(title)s.%(ext)s" "$URL"
+        "$YTDLP" -o "$SAVE_PATH/%(playlist_title)s/%(title)s.%(ext)s" -- "$URL"
         ;;
       2)
         local URL; URL=$(get_url) || continue
         choose_save_path || continue
         echo "$ICON_DOWNLOAD جاري تنزيل مقاطع القناة..."
-        "$YTDLP" -o "$SAVE_PATH/%(uploader)s/%(title)s.%(ext)s" "$URL"
+        "$YTDLP" -o "$SAVE_PATH/%(uploader)s/%(title)s.%(ext)s" -- "$URL"
         ;;
       3)
         local URL; URL=$(get_url) || continue
         choose_save_path || continue
         echo "$ICON_DOWNLOAD جاري تنزيل الترجمات..."
-        "$YTDLP" --write-auto-sub --skip-download -o "$SAVE_PATH/%(title)s" "$URL"
+        "$YTDLP" --write-auto-sub --skip-download -o "$SAVE_PATH/%(title)s" -- "$URL"
         ;;
       4)
         local URL; URL=$(get_url) || continue
         choose_save_path || continue
         echo "$ICON_DOWNLOAD جاري تنزيل الصور المصغرة..."
-        "$YTDLP" --write-thumbnail --skip-download -o "$SAVE_PATH/%(title)s" "$URL"
+        "$YTDLP" --write-thumbnail --skip-download -o "$SAVE_PATH/%(title)s" -- "$URL"
         ;;
       5)
         local URL; URL=$(get_url) || continue
@@ -1148,7 +1168,7 @@ extra_download_options() {
           --write-sub --write-auto-sub --all-subs \
           --write-description \
           --write-info-json \
-          -o "$COMPLETE_DIR/%(title)s.%(ext)s" "$URL"
+          -o "$COMPLETE_DIR/%(title)s.%(ext)s" -- "$URL"
         echo "$ICON_SUCCESS تم التنزيل الشامل في: $COMPLETE_DIR"
         ;;
       *) echo "$ICON_ERROR خيار غير صالح.";;
