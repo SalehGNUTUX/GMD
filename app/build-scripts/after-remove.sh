@@ -6,8 +6,10 @@
 # الترقيةِ (`upgrade`)، والحذفُ حينَها يمحو ما ستعيدُ الحزمةُ الجديدةُ نسخَه.
 case "$1" in
     remove|purge)
+        # بلا أقواسٍ حولَ المتغيّر: electron-builder يقرأُ كلَّ متغيّرٍ بين قوسَين معقوفَين في هذا الملفِّ
+        # متغيّراً من متغيّراتِه فيرفضُ البناء، كما في after-install.sh
         for SIZE in 16 32 48 64 128 256 512; do
-            rm -f "/usr/share/icons/hicolor/${SIZE}x${SIZE}/apps/gmd.png"
+            rm -f "/usr/share/icons/hicolor/$SIZE""x""$SIZE/apps/gmd.png"
         done
         rm -f /usr/share/pixmaps/gmd.png
         ;;

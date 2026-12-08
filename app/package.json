@@ -1,6 +1,6 @@
 {
   "name": "gmd-gui",
-  "version": "26.12.0",
+  "version": "26.12.1",
   "description": "GNU Media Downloader — Free and open-source media downloader and converter for GNU/Linux",
   "main": "electron/main.js",
   "author": {
@@ -90,14 +90,16 @@
       "description": "GNU Media Downloader — Download and convert media on GNU/Linux",
       "maintainer": "GNUTUX <gnutux.arabic@gmail.com>",
       "desktop": {
-        "Name": "GMD",
-        "GenericName": "Media Downloader",
-        "Comment": "GNU Media Downloader — Download and convert media on GNU/Linux",
-        "Icon": "gmd",
-        "Type": "Application",
-        "Categories": "AudioVideo;Network;Utility;",
-        "Keywords": "download;video;audio;youtube;convert;media;",
-        "StartupNotify": "true"
+        "entry": {
+          "Name": "GMD",
+          "GenericName": "Media Downloader",
+          "Comment": "GNU Media Downloader — Download and convert media on GNU/Linux",
+          "Icon": "gmd",
+          "Type": "Application",
+          "Categories": "AudioVideo;Network;Utility;",
+          "Keywords": "download;video;audio;youtube;convert;media;",
+          "StartupNotify": "true"
+        }
       },
       "vendor": "SalehGNUTUX",
       "synopsis": "GNU Media Downloader"
