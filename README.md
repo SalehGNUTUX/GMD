@@ -11,7 +11,7 @@
 
 <div align="center">
 
-![الإصدار](https://img.shields.io/badge/إصدار-26.12.1-brightgreen)
+![الإصدار](https://img.shields.io/badge/إصدار-26.12.2-brightgreen)
 ![الترخيص](https://img.shields.io/badge/ترخيص-GPL%20v3-blue)
 ![المنصة](https://img.shields.io/badge/منصة-غنو%2Fلينكس-green)
 ![المطور](https://img.shields.io/badge/المطور-GNUTUX-orange)
@@ -184,9 +184,9 @@ npx electron-builder --linux rpm
 الحزم تُوضع في مجلد `dist-electron/`:
 ```
 app/dist-electron/
-├── GMD-26.12.1-x86_64.AppImage
-├── GMD-26.12.1-amd64.deb
-└── GMD-26.12.1-x86_64.rpm
+├── GMD-26.12.2-x86_64.AppImage
+├── GMD-26.12.2-amd64.deb
+└── GMD-26.12.2-x86_64.rpm
 ```
 
 > أسماءُ الحزمِ تختلفُ باختلافِ المعماريّةِ والصيغة: لاحقةُ المعماريّةِ في
@@ -196,21 +196,21 @@ app/dist-electron/
 
 ## 📥 تنزيل الحزم الجاهزة
 
-### الإصدار 26.12.1 (الأحدث · مستقرّ)
+### الإصدار 26.12.2 (الأحدث · مستقرّ)
 
 للحواسيبِ ذاتِ المعماريّةِ **x86_64**:
 
 | الحزمة | الرابط | التحقّق |
 |--------|--------|---------|
-| 🐧 **AppImage** | [GMD-26.12.1-x86_64.AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-x86_64.AppImage) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
-| 🐧 **DEB** | [GMD-26.12.1-amd64.deb](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-amd64.deb) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
-| 🐧 **RPM** | [GMD-26.12.1-x86_64.rpm](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-x86_64.rpm) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
+| 🐧 **AppImage** | [GMD-26.12.2-x86_64.AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-x86_64.AppImage) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-x64.txt) |
+| 🐧 **DEB** | [GMD-26.12.2-amd64.deb](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-amd64.deb) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-x64.txt) |
+| 🐧 **RPM** | [GMD-26.12.2-x86_64.rpm](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-x86_64.rpm) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-x64.txt) |
 
 وللمعماريّةِ **arm64**:
-[AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-arm64.AppImage) ·
-[DEB](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-arm64.deb) ·
-[RPM](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-aarch64.rpm) ·
-[SHA256SUMS-arm64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-arm64.txt)
+[AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-arm64.AppImage) ·
+[DEB](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-arm64.deb) ·
+[RPM](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-aarch64.rpm) ·
+[SHA256SUMS-arm64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-arm64.txt)
 
 > وأحدثُ إصدارٍ دائماً في [صفحة الإصدارات](https://github.com/SalehGNUTUX/GMD/releases/latest).
 
