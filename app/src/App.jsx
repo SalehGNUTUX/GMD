@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import Header from './components/Header'
 import MainMenu from './components/MainMenu'
+import Sidebar from './components/Sidebar'
 import DownloadVideo from './components/DownloadVideo'
 import DownloadAudio from './components/DownloadAudio'
 import DownloadConvert from './components/DownloadConvert'
@@ -41,6 +42,14 @@ const EMPTY_SECTION = {
 function App() {
   const { t, i18n } = useTranslation()
   const [currentView, setCurrentView] = useState('menu')
+  const [sidebar, setSidebar] = useState(() => localStorage.getItem('gmd-sidebar') !== 'off')
+  useEffect(() => { localStorage.setItem('gmd-sidebar', sidebar ? 'on' : 'off') }, [sidebar])
+  useEffect(() => {
+    // الموضعُ لا الحرف: لوحةُ المفاتيحِ العربيّةُ تُعطي «لا» مكانَ B
+    const key = e => { if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); setSidebar(v => !v) } }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   /** رابطٌ أُعيدت محاولته من السجلّ؛ الطابع الزمنيّ يجعل كلّ إعادةٍ حدثاً جديداً. */
   const [retryUrl, setRetryUrl] = useState(null)
   /**
@@ -303,7 +312,7 @@ function App() {
     const entryId = meta.url ? startHistory(meta) : null
     requested.current.set(jobId, [jobList, title, savePath, meta])
     const res = await window.electronAPI.runCommand({
-      jobs: list, title, jobId, kind, savePath, url: meta.url,
+      jobs: list, title, jobId, kind, savePath, url: meta.url, meta,
       // لكلِّ تنزيلٍ نافذتُه، والعملُ على ملفّاتِ الجهازِ يُتابَعُ في مكانِه
       mini: !kind.startsWith('local'),
     })
@@ -341,8 +350,10 @@ function App() {
     })
   }
 
-  const retryJob = ({ jobId, url, kind }) => {
+  const retryJob = ({ jobId, url, kind, request }) => {
+    // ما طُلِبَ في تشغيلةٍ سابقةٍ يأتي من main: ذاكرةُ الواجهةِ لا تعبرُ الإغلاق
     const again = requested.current.get(jobId)
+      || (request?.jobs?.length && [request.jobs, request.title, request.savePath, request.meta || {}])
     window.electronAPI.jobsClear(jobId)
     if (again) { requested.current.delete(jobId); handleRunCommand(...again) }
     else if (url) { handleRetry({ url, kind }); window.electronAPI.showMain() }
@@ -373,7 +384,7 @@ function App() {
   const renderView = () => {
     const props = { setCurrentView, handleRunCommand, retryUrl }
     switch (currentView) {
-      case 'menu': return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} />
+      case 'menu': return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} jobs={jobs} />
       case 'video': return <DownloadVideo {...props}
         section={sections.video} patch={p => patchSection('video', p)}
         jobs={of('video')} />
@@ -398,7 +409,7 @@ function App() {
       case 'info': return <MediaInfo {...props} />
       case 'history': return <History setCurrentView={setCurrentView} onRetry={handleRetry} />
       case 'settings': return <Settings {...props} setYtdlpInstalled={setYtdlpInstalled} setFfmpegInstalled={setFfmpegInstalled} />
-      default: return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} />
+      default: return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} jobs={jobs} />
     }
   }
 
@@ -406,7 +417,7 @@ function App() {
     <div className="h-screen w-screen bg-dark-950 flex flex-col overflow-hidden select-none">
       <Header 
         title={appVersion ? `${t('app.title')} v${appVersion}` : t('app.title')}
-        
+        sidebar={sidebar} onSidebar={() => setSidebar(v => !v)}
         onBack={currentView !== 'menu' ? () => setCurrentView('menu') : null}
       />
 
@@ -465,7 +476,9 @@ function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 relative overflow-hidden">
+      <div className="flex-1 min-h-0 flex">
+      {sidebar && <Sidebar view={currentView} onSelect={setCurrentView} running={live.length} playerOpen={!!currentTrack && currentView !== 'player'} />}
+      <main className="flex-1 min-w-0 relative overflow-hidden">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentView}
@@ -481,6 +494,7 @@ function App() {
           </motion.div>
         </AnimatePresence>
       </main>
+      </div>
 
       {/* المشغّلُ الصوتيُّ: عنصرٌ واحدٌ لا يُفكَّكُ مع الشاشات */}
       <audio

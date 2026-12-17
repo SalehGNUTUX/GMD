@@ -69,6 +69,7 @@ const runner = createRunner({
   dirs,
   log: m => log(m),
   workDb: inData('work-dirs.json'),
+  tasksDb: inData('tasks.json'),
   canRead: f => pickedFiles.has(f),
   onFiles: (files, { url, direct }) => {
     remember(files)
@@ -372,6 +373,7 @@ let trayVisible = false
 async function start() {
   // روابطُ `gmd://` تُظهِرُ النافذةَ لا غير: صفحةٌ تستدعيها لا تبدأُ تنزيلاً
   if (app.isPackaged) app.setAsDefaultProtocolClient('gmd')
+  remember(runner.restore())
   trayVisible = await trayHost()
   tray.start()
   createWindow({ hidden: process.argv.includes('--hidden') && trayVisible })
@@ -699,7 +701,7 @@ ipcMain.handle('job-output', (event, id) => runner.output(id))
 ipcMain.handle('job-retry', (event, id) => {
   const job = runner.get(id)
   if (!job || !mainWindow || mainWindow.isDestroyed()) return
-  mainWindow.webContents.send('job-retry', { jobId: job.jobId, url: job.url, kind: job.kind })
+  mainWindow.webContents.send('job-retry', { jobId: job.jobId, url: job.url, kind: job.kind, request: runner.request(id) })
   minis.close(job.jobId)
 })
 ipcMain.handle('mini-open', (event, id) => { openMini(String(id)) })
@@ -1208,7 +1210,12 @@ ipcMain.handle('update-download', async (event, asset) => {
 
 ipcMain.handle('update-cancel',  ()             => updater.cancelDownload())
 ipcMain.handle('update-install', (event, file)  => updater.install(file))
-ipcMain.handle('update-restart', ()             => updater.restart())
+ipcMain.handle('update-restart', ()             => {
+  // `app.exit` لا يُطلِقُ `before-quit`: تُحفَظُ المهامُّ وتُوقَفُ هنا، وإلّا بقيت يتيمة
+  quitting = true
+  runner.killAll(true)
+  updater.restart()
+})
 ipcMain.handle('update-reveal',  (event, file)  => updater.revealFile(file))
 ipcMain.handle('update-channel', async ()       => (await updater.detectChannel()).kind)
 

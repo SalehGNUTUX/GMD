@@ -1,8 +1,8 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
-import { Minus, Square, X, ChevronLeft, Monitor } from 'lucide-react'
+import { Minus, Square, X, ChevronLeft, PanelLeft } from 'lucide-react'
 
-function Header({ title, onBack }) {
+function Header({ title, onBack, sidebar, onSidebar }) {
   const { t } = useTranslation()
 
   const handleMinimize = () => window.electronAPI.minimize()
@@ -14,9 +14,14 @@ function Header({ title, onBack }) {
       style={{ WebkitAppRegion: 'drag' }}
     >
       <div className="flex items-center gap-3" style={{ WebkitAppRegion: 'no-drag' }}>
+        <button onClick={onSidebar} aria-pressed={sidebar} data-sidebar-toggle
+          title={`${t(sidebar ? 'menu.hideSidebar' : 'menu.showSidebar')} (Ctrl+B)`} aria-label={t(sidebar ? 'menu.hideSidebar' : 'menu.showSidebar')}
+          className={`p-2 hover:bg-dark-700 rounded-lg transition-colors hover:text-white ${sidebar ? 'text-gmd-300' : 'text-dark-300'}`}>
+          <PanelLeft className="w-5 h-5 rtl:-scale-x-100" />
+        </button>
         {onBack && (
           <button 
-            onClick={onBack}
+            onClick={onBack} title={t('common.back')} data-back
             className="p-2 hover:bg-dark-700 rounded-lg transition-colors text-dark-300 hover:text-white"
           >
             <ChevronLeft className="w-5 h-5" />

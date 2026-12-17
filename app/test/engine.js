@@ -120,6 +120,9 @@ const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a])
   const pr = emitted.filter(([k, v]) => k === 'job-state' && v.jobId === 'compat' && v.phase === 'converting').map(([, v]) => v.percent).filter(x => x !== null)
   check('conversion reports a real percentage', pr.length > 0 && pr.every(x => x >= 0 && x <= 100), pr.slice(0, 5).join(','))
 
+  const ab = runner.get('compat').about
+  check('a finished task describes its file', ab.size === fs.statSync(c.files[0]).size && ab.vcodec === 'h264' && ab.acodec === 'aac' && ab.height > 0 && ab.duration > 0, JSON.stringify(ab))
+
   const big = mk('big.mp4', '-c:v', 'libx264', '-preset', 'ultrafast', '-crf', '12', '-pix_fmt', 'yuv420p', '-c:a', 'aac')
   const m = await runner.run({ jobId: 's1', title: 's', jobs: [{ op: 'finish', file: big, dest: path.join(tmp, 'out'), suffix: '_small', want: { shrink: { level: 'medium' } } }] })
   const mi = m.files[0] && await media.probe(m.files[0])
@@ -143,6 +146,48 @@ const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a])
   const w = runner.run({ jobId: 'k', title: 'k', jobs: [{ op: 'fetch', url: `${base}/k.iso` }] })
   await new Promise(r => setTimeout(r, 40)); runner.kill('k')
   check('cancel leaves nothing behind', (await w).cancelled && !fs.readdirSync(path.join(dl, 'GMD')).some(x => x.startsWith('.gmd-')), fs.readdirSync(path.join(dl, 'GMD')).join())
+
+  // ── إغلاقُ البرنامجِ في منتصفِ تنزيل: تبقى المهمّةُ في القائمةِ وتُكمَل ──
+  const slow = http.createServer((req, res) => {
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '')
+    const from = m ? +m[1] : 0, to = m && m[2] ? +m[2] : blob.length - 1
+    res.writeHead(m ? 206 : 200, { 'Content-Length': to - from + 1, 'Accept-Ranges': 'bytes', ETag: '"s"',
+      ...(m ? { 'Content-Range': `bytes ${from}-${to}/${blob.length}` } : {}) })
+    let at = from
+    const tick = setInterval(() => {
+      const next = Math.min(to + 1, at + (slowly ? 65536 : 4 << 20))
+      sent += next - at; res.write(blob.subarray(at, next)); at = next
+      if (at > to) { clearInterval(tick); res.end() }
+    }, 20)
+    res.on('close', () => clearInterval(tick))
+  })
+  let slowly = true, sent = 0
+  await new Promise(r => slow.listen(0, '127.0.0.1', r))
+  const link = `http://127.0.0.1:${slow.address().port}/resume.bin`
+  const tasksDb = path.join(tmp, 'tasks.json')
+  const mkRunner = () => createRunner({ ytdlp: '/nonexistent/yt-dlp', allowed: new Set(['ffmpeg']), settings: () => ({ segments: 4, parallel: 2 }),
+    dirs, emit: () => {}, canRead: () => true, workDb: path.join(tmp, 'work2.json'), tasksDb })
+  const r1 = mkRunner()
+  const half = r1.run({ jobId: 'half', title: 'half', kind: 'files', url: link, meta: { kind: 'files', url: link },
+    jobs: [{ op: 'fetch', url: link, cookies: [{ name: 'sid', value: 'SECRET', domain: '127.0.0.1', path: '/' }], headers: { Referer: 'http://r/', Authorization: 'Bearer SECRET' } }] })
+  await new Promise(r => setTimeout(r, 1500))
+  r1.killAll(true); await half
+  const stored = fs.readFileSync(tasksDb, 'utf8')
+  check('login cookies and headers are not written to disk', !stored.includes('SECRET') && stored.includes('http://r/'))
+  check('the task list is private to the user', (fs.statSync(tasksDb).mode & 0o77) === 0)
+  const r2 = mkRunner(); r2.restore()
+  const back = r2.get('half')
+  check('an interrupted download is listed as stopped after a restart', back?.status === 'cancelled' && back.note === 'interrupted' && back.percent > 0, JSON.stringify([back?.status, back?.percent]))
+  const before = sent; slowly = false
+  const rq = r2.request('half'); r2.clear('half')
+  const done = await r2.run({ ...rq, jobId: 'half2' })
+  check('and resumes instead of starting over', done.success && sha(fs.readFileSync(done.files[0])) === sha(blob) && sent - before < blob.length, `${sent - before} of ${blob.length}`)
+  const r3 = mkRunner(); const known = r3.restore()
+  check('a finished task is still listed after a restart', r3.get('half2')?.status === 'done' && known.includes(done.files[0]))
+  fs.unlinkSync(done.files[0])
+  const r4 = mkRunner(); r4.restore()
+  check('a finished task whose file is gone is dropped', !r4.get('half2'))
+  slow.close(); slow.closeAllConnections?.()
 
   server.close(); server.closeAllConnections?.()
   fs.rmSync(tmp, { recursive: true, force: true })

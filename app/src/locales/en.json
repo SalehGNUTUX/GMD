@@ -19,7 +19,11 @@
     "player": "Player",
     "files": "Files",
     "direct": "Direct link",
-    "tasks": "Tasks",
+    "tasks": "Task monitor",
+    "home": "Home",
+    "sidebar": "Sidebar",
+    "showSidebar": "Show sidebar",
+    "hideSidebar": "Hide sidebar",
     "shrink": "Shrink files"
   },
   "descriptions": {
@@ -36,7 +40,7 @@
     "player": "Listen to what you downloaded",
     "files": "What you downloaded by direct link, sorted by type and extension",
     "direct": "Any file by its link: document, archive or package",
-    "tasks": "What is running and what finished",
+    "tasks": "All downloads and conversions: running, finished and stopped",
     "shrink": "Smaller files, or files that play on any TV"
   },
   "common": {
@@ -337,7 +341,8 @@
     "shrinking": "Shrinking",
     "done": "Finished",
     "failed": "Failed",
-    "cancelled": "Cancelled"
+    "cancelled": "Cancelled",
+    "interrupted": "Stopped"
   },
   "playlist": {
     "selectedOf": "{{n}} of {{total}} selected",
@@ -461,6 +466,24 @@
     "finalizing": "Finish"
   },
   "job": {
+    "play": "Play",
+    "info": "Info",
+    "copyLink": "Copy link",
+    "linkCopied": "Copied",
+    "page": "Page",
+    "pageTip": "Open the source page in the browser",
+    "info_source": "Source",
+    "info_type": "Type",
+    "info_size": "Size",
+    "info_length": "Length",
+    "info_resolution": "Resolution",
+    "info_codec": "Codec",
+    "info_bitrate": "Audio bitrate",
+    "info_started": "Started",
+    "info_finished": "Ended",
+    "info_took": "Took",
+    "info_folder": "Folder",
+    "info_link": "Link",
     "item": "Item",
     "file": "File",
     "files": "{{n}} files",
@@ -493,7 +516,12 @@
     "clear": "Clear finished",
     "none": "No tasks right now",
     "running": "Running",
-    "ended": "Finished",
+    "all": "All",
+    "done": "Finished",
+    "stopped": "Stopped",
+    "noneHere": "Nothing here",
+    "resume": "Resume",
+    "clearTip": "Removes them from the list only. Files stay.",
     "showAll": "Show all tasks"
   },
   "note": {
@@ -502,6 +530,7 @@
     "target-too-small": "The requested size is too small for this clip.",
     "already-ok": "It already plays on every device. Nothing to convert.",
     "convert-failed": "Downloaded, but conversion failed. The file was kept as is.",
+    "interrupted": "Stopped when the app closed.",
     "partial": "Some playlist items were not downloaded.",
     "no-audio": "This clip has no audio."
   },

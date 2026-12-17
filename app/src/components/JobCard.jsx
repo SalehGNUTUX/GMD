@@ -2,9 +2,9 @@ import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Loader2, CheckCircle, XCircle, Clock, Zap, Play, ExternalLink, FolderOpen, Share2, Pin, RotateCcw,
-  PictureInPicture2, X, Copy, Mail, Bluetooth, Smartphone, GripVertical, Check, Ban, Layers, FileText,
+  PictureInPicture2, X, Copy, Mail, Bluetooth, Smartphone, GripVertical, Check, Ban, Layers, FileText, Info, Link2, Globe,
 } from 'lucide-react'
-import { bytes, clock, percentText } from '../format'
+import { bytes, clock, percentText, stamp } from '../format'
 import { categoryOf, extOf } from '../fileKinds'
 import { mediaUrl } from '../library'
 import { errorLine } from '../history'
@@ -78,15 +78,63 @@ function Preview({ file }) {
   return <img src={src} alt={baseName(file)} className="max-h-[60vh] mx-auto rounded-xl" />
 }
 
+const host = url => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
+const CODECS = { h264: 'H.264', hevc: 'H.265', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', aac: 'AAC', opus: 'Opus', mp3: 'MP3', flac: 'FLAC', vorbis: 'Vorbis' }
+const codec = c => CODECS[c] || String(c || '').toUpperCase()
+
+/** كلُّ ما يُعرَفُ عن المهمّة. وما لا قيمةَ له لا يظهرُ بخانةٍ فارغة. */
+function Details({ job, type, folder }) {
+  const { t } = useTranslation()
+  const a = job.about || {}
+  const took = job.endedAt ? (job.endedAt - job.startedAt) / 1000 : 0
+  const ext = job.files[0] ? extOf(job.files[0]).toUpperCase() : ''
+  const rows = [
+    ['source', host(job.url)],
+    ['type', type && `${t(`files.cat_${type}`)}${ext ? ` · ${ext}` : ''}`],
+    ['size', (a.size || job.total) > 0 && bytes(a.size || job.total)],
+    ['length', a.duration > 0 && clock(a.duration)],
+    ['resolution', a.width > 0 && `${a.width}×${a.height}${a.fps ? ` · ${Math.round(a.fps)} fps` : ''}`],
+    ['codec', [a.vcodec, a.acodec].filter(Boolean).map(codec).join(' + ')],
+    ['bitrate', !a.width && a.abitrate > 0 && `${Math.round(a.abitrate / 1000)} kbps`],
+    ['started', stamp(job.startedAt)],
+    ['finished', job.endedAt > 0 && stamp(job.endedAt)],
+    ['took', took >= 1 && clock(took)],
+  ].filter(([, v]) => v)
+  return (
+    <div className="rounded-xl border border-dark-700 bg-dark-950/50 p-3 space-y-3" data-details>
+      <dl className="grid grid-cols-2 sm:grid-cols-4 gap-x-4 gap-y-2 text-xs">
+        {rows.map(([k, v]) => (
+          <div key={k} className="min-w-0">
+            <dt className="text-dark-400">{t(`job.info_${k}`)}</dt>
+            <dd className="text-dark-100 truncate" title={v}><bdi>{v}</bdi></dd>
+          </div>
+        ))}
+      </dl>
+      {folder && <div className="text-xs"><span className="text-dark-400">{t('job.info_folder')}</span><p dir="ltr" className="text-dark-100 break-all text-start select-text">{folder}</p></div>}
+      {job.url && <div className="text-xs"><span className="text-dark-400">{t('job.info_link')}</span><p dir="ltr" className="text-dark-100 break-all text-start line-clamp-2 select-text">{job.url}</p></div>}
+      {job.files.length > 1 && (
+        <ul className="max-h-48 overflow-y-auto space-y-1 text-xs">
+          {job.files.map(f => (
+            <li key={f}><button onClick={() => window.electronAPI.galleryOpen(f)} title={t('files.open')} dir="auto"
+              className="w-full truncate text-start px-2 py-1 rounded-lg text-dark-200 hover:bg-dark-800 hover:text-white">{baseName(f)}</button></li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
+
 /**
  * مهمّةٌ واحدةٌ بتقدُّمِها ثمّ بأزرارِ ما بعدَها. وهي نفسُها في شاشةِ المهامِّ وتحتَ نموذجِ
  * كلِّ قسمٍ وفي النافذةِ المصغَّرة ([mini]).
  */
-export default function JobCard({ job, mini = false, onPreview }) {
+export default function JobCard({ job, mini = false, full = false, onPreview }) {
   const { t } = useTranslation()
   const dirs = useDirs()
   const [panel, setPanel] = useState(null)      // 'share' | 'preview' | 'error'
   const [output, setOutput] = useState('')
+  const [copied, setCopied] = useState(false)
+  const copyLink = () => { navigator.clipboard.writeText(job.url); setCopied(true); setTimeout(() => setCopied(false), 2000) }
   const live = isLive(job)
   const file = job.files[0] || ''
   const type = file ? categoryOf(extOf(file)) : ''
@@ -145,9 +193,10 @@ export default function JobCard({ job, mini = false, onPreview }) {
       )}
       <Stages job={job} />
 
+      {(full || panel === 'info') && <Details job={job} type={type} folder={folder} />}
       {job.status === 'done' && (
         <div className="text-xs text-dark-300 space-y-1">
-          <p dir="ltr" className="break-all text-start">{folder}</p>
+          {!full && panel !== 'info' && <p dir="ltr" className="break-all text-start">{folder}</p>}
           {job.saved && job.saved.before > job.saved.after && (
             <p className="text-emerald-400">{t('job.saved')} <span dir="ltr">{bytes(job.saved.before)} → {bytes(job.saved.after)} (−{Math.round((1 - job.saved.after / job.saved.before) * 100)}%)</span></p>
           )}
@@ -165,7 +214,7 @@ export default function JobCard({ job, mini = false, onPreview }) {
           tone="border-red-800/60 bg-red-950/40 text-red-300 hover:border-red-500" />}
         {job.status === 'done' && file && (
           <>
-            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t('job.preview')} onClick={() => toggle('preview')}
+            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : 'job.play')} onClick={() => toggle('preview')}
               tone="border-gmd-500 bg-gmd-600 text-white hover:bg-gmd-500" />}
             <Action icon={ExternalLink} label={t('job.open')} title={t('files.open')} onClick={() => window.electronAPI.galleryOpen(file)} />
             <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.galleryReveal(file)} />
@@ -174,8 +223,11 @@ export default function JobCard({ job, mini = false, onPreview }) {
         )}
         {job.status === 'done' && !file && folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(folder)} />}
         {pinnable && <Action icon={Pin} label={t('folder.pin', { type: t(`files.cat_${type}`) })} title={t('folder.pinTip')} onClick={() => window.electronAPI.setDir(type, folder)} />}
-        {['failed', 'cancelled'].includes(job.status) && <Action icon={RotateCcw} label={t('job.retry')} onClick={() => window.electronAPI.retryJob(job.jobId)} />}
+        {['failed', 'cancelled'].includes(job.status) && <Action icon={RotateCcw} label={t(job.note === 'interrupted' && !job.kind.startsWith('local') ? 'job.resume' : 'job.retry')} onClick={() => window.electronAPI.retryJob(job.jobId)} />}
         {job.status === 'failed' && <Action icon={FileText} label={t('job.details')} onClick={() => toggle('error')} />}
+        {!full && <Action icon={Info} label={t('job.info')} onClick={() => toggle('info')} />}
+        {job.url && !mini && <Action icon={copied ? Check : Link2} label={t(copied ? 'job.linkCopied' : 'job.copyLink')} onClick={copyLink} />}
+        {/^https?:/i.test(job.url) && job.kind !== 'files' && !mini && <Action icon={Globe} label={t('job.page')} title={t('job.pageTip')} onClick={() => window.electronAPI.openExternal(job.url)} />}
         {!mini && job.kind !== 'local' && <Action icon={PictureInPicture2} label={t('job.window')} title={t('job.windowTip')} onClick={() => window.electronAPI.openMini(job.jobId)} />}
       </div>
 
@@ -187,6 +239,6 @@ export default function JobCard({ job, mini = false, onPreview }) {
 }
 
 /** مهامُّ قسمٍ بعينِه تحتَ نموذجِه. */
-export function JobList({ jobs }) {
-  return jobs.length ? <div className="space-y-3">{jobs.map(j => <JobCard key={j.jobId} job={j} />)}</div> : null
+export function JobList({ jobs, full }) {
+  return jobs.length ? <div className="space-y-3">{jobs.map(j => <JobCard key={j.jobId} job={j} full={full} />)}</div> : null
 }

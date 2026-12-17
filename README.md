@@ -299,6 +299,8 @@ app/
 │   ├── App.jsx          # جذر التطبيق، التوجيه بين الشاشات
 │   ├── components/
 │   │   ├── MainMenu.jsx       # القائمة الرئيسية
+│   │   ├── Sidebar.jsx        # القائمة الجانبيّة
+│   │   ├── Tasks.jsx          # متابعة المهامّ
 │   │   ├── DownloadVideo.jsx  # تنزيل فيديو
 │   │   ├── DownloadAudio.jsx  # تنزيل صوت
 │   │   ├── DownloadConvert.jsx # تنزيل وتحويل

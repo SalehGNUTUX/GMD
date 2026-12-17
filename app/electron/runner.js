@@ -43,7 +43,7 @@ class Slots {
   }
 }
 
-function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, onFiles = () => {}, canRead = () => false, workDb }) {
+function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, onFiles = () => {}, canRead = () => false, workDb, tasksDb }) {
   const jobs = new Map()          // الجاريةُ والمنتظِرة، ثمّ ما انتهى حديثاً
   const busyDirs = new Set()
   const net = new Slots(settings().parallel)
@@ -89,6 +89,40 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
     busyDirs.add(dir)
     saveWork([...loadWork().filter(e => e.dir !== dir), { dir, at: Date.now() }])
     return dir
+  }
+
+  // ── قائمةُ المهامِّ بعدَ إغلاقِ البرنامج ─────────────────────────────────────────
+  //
+  // تُكتَبُ عندَ كلِّ تبدُّلٍ في الحالةِ لا عندَ الخروجِ وحدَه: انقطاعُ الكهرباءِ لا يستأذن.
+  // وما كانَ يعملُ يعودُ «متوقّفاً» بخطواتِه، ومجلَّدُ عملِه باقٍ فيُكمَلُ من حيثُ وقف.
+  const keepHeaders = h => Object.fromEntries(Object.entries(h || {}).filter(([k]) => /^(referer|user-agent)$/i.test(k)))
+  /** الخطواتُ بلا كوكيزِ المتصفّحِ ولا ترويساتِ الدخول: لا تُكتَبُ على القرص. */
+  const safeSteps = steps => steps.map(({ cookies, headers, ...s }) => ({ ...s, ...(headers ? { headers: keepHeaders(headers) } : {}) }))
+  function persist() {
+    if (!tasksDb || quitting) return
+    const list = [...jobs.values()].map(j => ({ state: j.state, request: j.request, output: j.state.status === 'failed' ? j.output.slice(-4000) : '' }))
+    try {
+      fs.mkdirSync(path.dirname(tasksDb), { recursive: true })
+      fs.writeFileSync(tasksDb + '.tmp', JSON.stringify(list), { mode: 0o600 })
+      fs.renameSync(tasksDb + '.tmp', tasksDb)
+    } catch (e) { log(`tasks db: ${e.message}`) }
+  }
+  /** يُعيدُ ملفّاتِ ما اكتملَ وما طُلِبَ، ليعرفَها main فيُعاينَها ويُعيدَها. */
+  function restore() {
+    let list = []
+    try { list = JSON.parse(fs.readFileSync(tasksDb, 'utf8')) } catch { return [] }
+    const files = []
+    for (const e of Array.isArray(list) ? list : []) {
+      const s = e?.state
+      if (!s?.jobId || jobs.has(s.jobId) || !Array.isArray(s.files) || !Array.isArray(s.stages)) continue
+      if (s.status === 'done' && s.files.length && !s.files.some(f => fs.existsSync(f))) continue
+      const job = { abort: new AbortController(), child: null, timer: null, output: String(e.output || ''), request: e.request || null, state: { ...s, speed: null, rate: null, eta: null } }
+      if (live(job)) Object.assign(job.state, { status: 'cancelled', phase: 'interrupted', note: 'interrupted', endedAt: Date.now() })
+      jobs.set(s.jobId, job)
+      files.push(...s.files, ...(job.request?.jobs || []).map(x => x.file).filter(Boolean))
+    }
+    persist()
+    return files.filter(f => fs.existsSync(f))
   }
 
   function uniquePath(wanted) {
@@ -392,8 +426,17 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
     return { code: await exec(job, step.bin, argv), files: [] }
   }
 
+  /** ما يُعرَضُ عن الناتجِ في «متابعة المهامّ»: حجمُه كلُّه، ودقّةُ أوّلِه ومدّتُه وترميزُه. */
+  async function describe(files) {
+    if (!files.length) return null
+    const size = files.reduce((n, f) => { try { return n + fs.statSync(f).size } catch { return n } }, 0)
+    const p = ['video', 'audio'].includes(typeOf(files[0])) ? await media.probe(files[0]) : null
+    return { size, duration: p?.duration || 0, width: p?.video?.width || 0, height: p?.video?.height || 0, fps: p?.video?.fps || 0,
+      vcodec: p?.video?.codec || '', acodec: p?.audio?.codec || '', abitrate: p?.audio?.bitrate || 0 }
+  }
+
   // ── نداءُ التشغيل ──────────────────────────────────────────────────────────
-  async function run({ jobs: steps0, title, jobId, kind, url, savePath, mini }) {
+  async function run({ jobs: steps0, title, jobId, kind, url, savePath, mini, meta }) {
     const steps = Array.isArray(steps0) ? steps0.filter(s => s && (s.bin || s.op)) : []
     const id = String(jobId || `job-${Date.now()}-${crypto.randomBytes(3).toString('hex')}`)
     const refuse = output => ({ success: false, output, code: null, cancelled: false, jobId: id, files: [] })
@@ -403,15 +446,17 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
     const first = steps[0]
     const job = {
       abort: new AbortController(), child: null, output: '', timer: null,
+      request: { jobs: safeSteps(steps), title, savePath, meta: meta || {} },
       state: {
         jobId: id, kind: String(kind || 'local'), title: String(title || ''), url: String(url || ''), savePath: savePath || '',
         status: 'running', phase: 'preparing', percent: null, done: 0, total: 0, speed: null, rate: null, eta: null,
-        item: 0, itemCount: 0, jobIndex: 1, jobCount: steps.length, connections: 0, files: [], note: null, saved: null,
+        item: 0, itemCount: 0, jobIndex: 1, jobCount: steps.length, connections: 0, files: [], note: null, saved: null, about: null,
         error: null, startedAt: Date.now(), endedAt: 0,
         stages: first.op === 'fetch' || first.bin === ytdlp ? ['downloading'] : [],
       },
     }
     jobs.set(id, job)
+    persist()
     emit('job-state', job.state)
     if (mini) emit('job-opened', job.state)
 
@@ -451,6 +496,7 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
 
     const cancelled = job.abort.signal.aborted
     const success = !cancelled && !failed
+    if (success) job.state.about = await describe(job.state.files).catch(() => null)
     clearTimeout(job.timer)
     patch(job, {
       status: cancelled ? 'cancelled' : success ? 'done' : 'failed', phase: cancelled ? 'cancelled' : success ? 'done' : 'failed',
@@ -464,6 +510,7 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
     emit('command-done', result)
     const ended = [...jobs.values()].filter(j => !live(j))
     ended.slice(0, Math.max(0, ended.length - KEEP_FINISHED)).forEach(j => jobs.delete(j.state.jobId))
+    persist()
     return result
   }
 
@@ -483,13 +530,14 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
   const active = () => [...jobs.values()].filter(live)
 
   return {
-    run, kill, sweep, uniquePath,
-    killAll: (quit = false) => { if (quit) quitting = true; const l = active(); l.forEach(j => kill(j.state.jobId)); return l.length > 0 },
+    run, kill, sweep, restore, uniquePath,
+    request: id => jobs.get(String(id))?.request || null,
+    killAll: (quit = false) => { if (quit) { persist(); quitting = true } const l = active(); l.forEach(j => kill(j.state.jobId)); return l.length > 0 },
     active: () => active().map(view),
     list: () => [...jobs.values()].map(view),
     get: id => jobs.get(String(id))?.state || null,
     output: id => jobs.get(String(id))?.output || '',
-    clear: id => { for (const j of [...jobs.values()]) if (!live(j) && (!id || j.state.jobId === id)) jobs.delete(j.state.jobId) },
+    clear: id => { for (const j of [...jobs.values()]) if (!live(j) && (!id || j.state.jobId === id)) jobs.delete(j.state.jobId); persist() },
     setParallel: n => net.setLimit(n),
   }
 }

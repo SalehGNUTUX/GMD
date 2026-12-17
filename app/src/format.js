@@ -16,3 +16,10 @@ export function clock(seconds) {
 }
 
 export const percentText = p => (p >= 100 ? '100%' : `${(Math.floor(p * 10) / 10).toFixed(1)}%`)
+
+/** تاريخٌ ووقتٌ برقمٍ مغربيّ: 2026-12-17 10:05 */
+export function stamp(ms) {
+  if (!ms) return ''
+  const d = new Date(ms), p = n => String(n).padStart(2, '0')
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`
+}

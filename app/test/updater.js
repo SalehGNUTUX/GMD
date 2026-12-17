@@ -30,6 +30,19 @@ const check = (l, ok, extra='') => { ok ? pass++ : fail++; console.log(`${ok?'PA
   const ch = await up.detectChannel()
   check('dev tree detected as dev', ch.kind === 'dev', 'kind=' + ch.kind)
 
+  // نوعُ الحزمةِ من علامتِها، بلا سؤالِ dpkg الذي يتأخّرُ على الأقراصِ البطيئة
+  const os = require('os')
+  const res = require('fs').mkdtempSync(path.join(os.tmpdir(), 'gmd-res-'))
+  const mark = v => require('fs').writeFileSync(path.join(res, 'package-type'), v)
+  const exe = '/opt/GMD/gmd-gui'
+  check('no marker falls through to the package manager', up._packagedKind(res, exe) === null)
+  mark('deb');   check('a deb copy is known by its marker', up._packagedKind(res, exe) === 'deb')
+  mark('rpm\n'); check('an rpm copy is known by its marker', up._packagedKind(res, exe) === 'rpm')
+  mark('exe');   check('an unexpected marker is ignored', up._packagedKind(res, exe) === null)
+  mark('deb');   check('an unpacked build outside /opt is not taken for a deb',
+                       up._packagedKind(res, '/home/x/linux-unpacked/gmd-gui') === null)
+  require('fs').rmSync(res, { recursive: true })
+
   // صيغُ الوسمِ تبدَّلت عبرَ عمرِ المشروع، والمحلِّلُ يجبُ أن يقرأَها كلَّها.
   // وتُختبَرُ على وسومٍ مكتوبةٍ هنا لا على ما يُصادِفُ أن يكونَ أحدثَ إصدارٍ
   // منشورٍ يومَ تشغيلِ الفحص — فذاك يتبدّلُ مع كلِّ نشرٍ ويُسقِطُ الفحصَ بلا عطب.

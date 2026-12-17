@@ -194,6 +194,10 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   const onScreen = () => waitFor(`!!document.querySelector('input[type=text]')`)
   const onMenu = () => waitFor(`!!document.querySelector('h2') && !document.querySelector('input[type=text]')`)
 
+  // لقطاتٌ للمراجعةِ بالعين: GMD_SHOTS=مجلَّد
+  const shot = async name => { if (!process.env.GMD_SHOTS) return
+    await pause(700); const r = await send('Page.captureScreenshot', { format: 'png' })
+    fs.writeFileSync(path.join(process.env.GMD_SHOTS, name + '.png'), Buffer.from((r.result || r).data, 'base64')) }
   const MARK = 'https://example.com/watch?v=kept'
   const navVideo = await nav('تنزيل فيديو', 'Download Video'); await onScreen()
   check('the video screen opens from the menu', navVideo.value === 'ok',
@@ -215,14 +219,50 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   await nav('رجوع', 'Back'); await onMenu()
 
   // 6.9 كلُّ شاشةٍ تُرسَمُ بلا خطأ
-  for (const [view, ...labels] of [['tasks', 'المهامّ', 'Tasks'], ['smart', 'تنزيل وتحويل', 'Download & Convert'], ['extra', 'خيارات إضافية', 'Extra options'], ['files', 'رابط مباشر', 'Direct link'],
+  for (const [view, ...labels] of [['tasks', 'متابعة المهامّ', 'Task monitor'], ['smart', 'تنزيل وتحويل', 'Download & Convert'], ['extra', 'خيارات إضافية', 'Extra options'], ['files', 'رابط مباشر', 'Direct link'],
     ['convert', 'تحويل ملفّ', 'Convert a file'], ['shrink', 'تقليص الحجم', 'Shrink files'], ['clip', 'قصّ مقطع', 'Trim a clip'], ['gallery', 'المعرض', 'Gallery'], ['settings', 'الإعدادات', 'Settings']]) {
     const before = consoleErrors.length
-    const r = await nav(...labels); await pause(1200)
-    const heading = await evalJS(`document.querySelector('main h2')?.textContent || ''`)
-    check(`the ${view} screen renders`, r.value === 'ok' && !!heading.value && consoleErrors.length === before, heading.value)
-    await evalJS(`document.querySelector('header button')?.click()`); await pause(1200)
+    // يُنتظَرُ الزرُّ ثمّ تبدّلُ العنوان: مهلةٌ ثابتةٌ تسقطُ حينَ ينشغلُ القرص
+    await waitFor(`[...document.querySelectorAll('button')].some(e => ${JSON.stringify(labels)}.some(w => e.textContent.trim().startsWith(w)))`)
+    const title = `(document.querySelector('main h2')?.textContent || '')`
+    const old = (await evalJS(title)).value
+    const r = await nav(...labels)
+    await waitFor(`${title} && ${title} !== ${JSON.stringify(old)}`); await pause(400)
+    const heading = await evalJS(title)
+    check(`the ${view} screen renders`, r.value === 'ok' && !!heading.value && heading.value !== old && consoleErrors.length === before, heading.value)
+    await evalJS(`document.querySelector('[data-back]')?.click()`); await pause(1200)
   }
+
+  // 6.92 القائمةُ الجانبيّة: أقسامُ البطاقاتِ نفسُها، وتبقى ظاهرةً عندَ فتحِ قسم
+  await waitFor(`!!document.querySelector('[data-sidebar]') && !!document.querySelector('[data-tasks-card]')`)
+  await shot('home')
+  const missing = await evalJS(`(() => { const side = document.querySelector('[data-sidebar]').innerText
+    return JSON.stringify([...document.querySelectorAll('main h3')].map(h => h.textContent.trim()).filter(x => !side.includes(x))) })()`)
+  check('the sidebar lists every section of the cards', missing.value === '[]', missing.value)
+  await evalJS(`document.querySelector('[data-side=shrink]').click()`)
+  const opened = await waitFor(`document.querySelector('main h2')?.textContent.trim() === document.querySelector('[data-side=shrink]')?.textContent.trim()`)
+  await shot('section')
+  check('a section opens beside it and it stays', opened && (await evalJS(`document.querySelector('[data-side=shrink]').getAttribute('aria-current')`)).value === 'page')
+  await evalJS(`document.querySelector('[data-sidebar-toggle]').click()`)
+  check('it can be hidden', await waitFor(`!document.querySelector('[data-sidebar]')`, 5000))
+  await evalJS(`document.querySelector('[data-sidebar-toggle]').click()`)
+  check('and shown again', await waitFor(`!!document.querySelector('[data-sidebar]')`, 5000))
+  await evalJS(`document.querySelector('[data-side=menu]').click()`)
+
+  // 6.95 بطاقةُ المهامِّ في القائمة، وتصنيفُها إلى جاريةٍ ومنجزةٍ ومتوقّفة
+  await waitFor(`!!document.querySelector('[data-tasks-card]')`)
+  await evalJS(`(() => { for (const [id, sh] of [['tk-ok', 'exit 0'], ['tk-bad', 'exit 3'], ['tk-live', 'sleep 6']])
+    window.electronAPI.runCommand({ jobId: id, kind: 'local', title: id, jobs: [{ bin: 'sh', args: ['-c', sh] }] }) })()`)
+  await waitFor(`/\\D1\\D/.test((document.querySelector('[data-tasks-card]')?.innerText || '') + ' ')`)
+  await evalJS(`document.querySelector('[data-tasks-card]').click()`)
+  const grouped = await waitFor(`['tk-live', 'tk-ok', 'tk-bad'].every(i => document.querySelector('[data-job=' + i + ']'))`)
+  await shot('tasks')
+  check('running, finished and stopped tasks are all listed', grouped)
+  await evalJS(`document.querySelector('[data-group=stopped]').click()`); await pause(300)
+  const onlyStopped = await evalJS(`JSON.stringify([...document.querySelectorAll('[data-job]')].map(e => e.dataset.status).filter(s => s === 'running' || s === 'done'))`)
+  check('the stopped filter shows stopped tasks only', onlyStopped.value === '[]', onlyStopped.value)
+  await evalJS(`window.electronAPI.cancelCommand('tk-live')`)
+  await evalJS(`document.querySelector('[data-back]')?.click()`); await pause(800)
 
   // 7. media:// only serves files the user picked
   const denied = await evalJS(`fetch('media:///etc/passwd').then(r=>'status:'+r.status).catch(e=>'blocked')`)
@@ -279,6 +319,14 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   check('it can be reopened', !!(await until(async () => (await pages()).length === 2)))
   const both = await evalJS(`Promise.all(window.__slow).then(l => l.map(r => r.success && r.files[0]))`)
   check('both finish in the archives folder', both.value?.every(f => f && f.startsWith(path.join(DL, 'GMD', 'Archives'))), JSON.stringify(both.value || both.error))
+  // معلوماتُ كلِّ مهمّةٍ وأزرارُها في «متابعة المهامّ»
+  await evalJS(`document.querySelector('[data-side=tasks]')?.click()`)
+  const told = await waitFor(`[...document.querySelectorAll('[data-job]')].some(e => e.innerText.includes('slow1.zip') && e.querySelector('[data-details]')
+    && e.innerText.includes('3.00 MB') && e.innerText.includes('ZIP') && e.querySelectorAll('button').length >= 5)`, 8000)
+  check('a finished download shows its details and actions', told)
+  await evalJS(`[...document.querySelectorAll('[data-job]')].find(e => e.innerText.includes('slow1.zip'))?.scrollIntoView()`)
+  await shot('details')
+  await evalJS(`document.querySelector('[data-side=menu]')?.click()`)
   check('the finished window offers preview-time actions', !!(await until(async () => {
     const p = (await pages()).find(x => /t-slow2/.test(x.url)); if (!p) return false
     const w = new WebSocket(p.webSocketDebuggerUrl); await new Promise(r => w.addEventListener('open', r))

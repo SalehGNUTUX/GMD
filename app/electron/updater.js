@@ -73,8 +73,23 @@ function isNewer(candidate, current) {
 // ── how was this copy installed? ─────────────────────────────────────────────
 function run(bin, args) {
   return new Promise(resolve => {
-    execFile(bin, args, { timeout: 8000 }, (err, stdout) => resolve(err ? null : String(stdout)))
+    execFile(bin, args, { timeout: 60000 }, (err, stdout) => resolve(err ? null : String(stdout)))
   })
+}
+
+/**
+ * نوعُ الحزمةِ من العلامةِ التي يكتبُها electron-builder داخلَها (`package-type`).
+ *
+ * كانَ الكشفُ بسؤالِ `dpkg -S` وحدَه، وهو يقرأُ قوائمَ الحزمِ كلَّها: على قرصٍ دوّارٍ
+ * والذاكرةُ باردةٌ تجاوزَ مهلةَ 8 ثوانٍ، فظهرت نسخةُ deb «unknown» بلا زرِّ تحديث.
+ * والعلامةُ تبقى في `linux-unpacked` أيضاً، فلا تُعتمَدُ إلّا في مكانِ التثبيت.
+ */
+function packagedKind(resources, exe) {
+  if (!String(exe).startsWith('/opt/')) return null
+  try {
+    const kind = fs.readFileSync(path.join(resources, 'package-type'), 'utf8').trim()
+    return kind === 'deb' || kind === 'rpm' ? kind : null
+  } catch (e) { return null }
 }
 
 async function detectChannel() {
@@ -86,6 +101,8 @@ async function detectChannel() {
     return { kind: 'dev', target: process.execPath, ext: null }
   }
   const exe = process.execPath
+  const marked = packagedKind(process.resourcesPath, exe)
+  if (marked) return { kind: marked, target: exe, ext: '.' + marked }
   if (await run('dpkg', ['-S', exe])) return { kind: 'deb', target: exe, ext: '.deb' }
   if (await run('rpm',  ['-qf', exe])) return { kind: 'rpm', target: exe, ext: '.rpm' }
   // Packaged, but no package manager claims it — treat it as a manual install
@@ -447,5 +464,6 @@ module.exports = {
   CACHE_DIR,
   // للفحصِ وحدَه: يُختبَرُ تحليلُ الوسمِ على وسمٍ بعينِه لا على ما يُصادِفُ أن
   // يكونَ أحدثَ إصدارٍ منشورٍ يومَ تشغيلِ الفحص
+  _packagedKind: packagedKind,
   _parseVersion: parseVersion, _versionText: versionText, _compareVersion: compareVersion,
 }

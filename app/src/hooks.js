@@ -37,3 +37,6 @@ export function useJobs(only) {
 }
 
 export const isLive = j => j.status === 'running' || j.status === 'waiting'
+/** مجموعةُ المهمّةِ في «متابعة المهامّ»: جاريةٌ أو منجزةٌ أو متوقّفة (فشلت أو أُلغيت أو انقطعت). */
+export const groupOf = j => (isLive(j) ? 'running' : j.status === 'done' ? 'done' : 'stopped')
+export const countJobs = jobs => jobs.reduce((n, j) => ({ ...n, [groupOf(j)]: n[groupOf(j)] + 1 }), { running: 0, done: 0, stopped: 0 })

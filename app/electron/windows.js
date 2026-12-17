@@ -73,7 +73,7 @@ function createTray({ icon, t, onOpen, onToggle, onTasks, onStopAll, onQuit }) {
     tray.setToolTip(active.length ? `GMD — ${t('مهامُّ جارية', 'running')}: ${active.length}` : 'GMD')
     tray.setContextMenu(Menu.buildFromTemplate([
       { label: t('فتح GMD', 'Open GMD'), click: onOpen },
-      { label: t('المهامّ', 'Tasks'), click: () => onTasks() },
+      { label: t('متابعة المهامّ', 'Task monitor'), click: () => onTasks() },
       ...(items.length ? [{ type: 'separator' }, ...items, { label: t('إيقاف الكلّ', 'Stop all'), click: onStopAll }] : []),
       { type: 'separator' },
       { label: t('إنهاء', 'Quit'), click: onQuit },
