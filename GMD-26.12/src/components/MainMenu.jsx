@@ -1,40 +1,9 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import {
-  Film, Music, Brain, RefreshCw, Zap, Scissors,
-  Info, Settings, LogOut, ExternalLink, History, Library, AudioLines, FolderDown, Link2
-} from 'lucide-react'
-
-/**
- * الأقسامُ مجموعاتٌ بما يريدُه المستخدمُ لا بما تستعملُه الشيفرة: ينزّلُ، أو يعملُ
- * بما عندَه من ملفّات، أو يرجعُ إلى ما نزّلَه. وكانت اثنتا عشرةَ بلاطةً في شبكةٍ
- * واحدة، يجاورُ فيها «المشغّلُ» «تحويلَ ملفٍّ موجود» ويضيعُ «السجلُّ» بينهما.
- *
- * و«رابطٌ مباشر» و«الملفّات» بابانِ لشاشةٍ واحدة: من يريدُ أن ينزّلَ ملفّاً يبحثُ
- * عنه في التنزيل، ومن يبحثُ عمّا نزّلَه يجدُه في مكتبتِه.
- */
-const menuGroups = [
-  { title: 'menuGroups.download', items: [
-    { id: 'video',    icon: Film,       color: 'from-red-600 to-red-500',        label: 'menu.downloadVideo',   desc: 'descriptions.downloadVideo' },
-    { id: 'audio',    icon: Music,      color: 'from-orange-600 to-amber-500',   label: 'menu.downloadAudio',   desc: 'descriptions.downloadAudio' },
-    { id: 'smart',    icon: Brain,      color: 'from-purple-600 to-pink-500',    label: 'menu.downloadConvert', desc: 'descriptions.downloadConvert' },
-    { id: 'extra',    icon: Zap,        color: 'from-yellow-600 to-orange-500',  label: 'menu.extraOptions',    desc: 'descriptions.extraOptions' },
-    { id: 'files',    icon: Link2,      color: 'from-lime-600 to-green-500',     label: 'menu.direct',          desc: 'descriptions.direct', key: 'direct' },
-  ] },
-  { title: 'menuGroups.library', items: [
-    { id: 'gallery',  icon: Library,    color: 'from-emerald-600 to-teal-500',   label: 'menu.gallery',         desc: 'descriptions.gallery' },
-    { id: 'files',    icon: FolderDown, color: 'from-lime-600 to-green-500',     label: 'menu.files',           desc: 'descriptions.files' },
-    { id: 'player',   icon: AudioLines, color: 'from-fuchsia-600 to-purple-500', label: 'menu.player',          desc: 'descriptions.player' },
-    { id: 'history',  icon: History,    color: 'from-violet-600 to-indigo-500',  label: 'menu.history',         desc: 'descriptions.history' },
-  ] },
-  { title: 'menuGroups.tools', items: [
-    { id: 'convert',  icon: RefreshCw,  color: 'from-blue-600 to-cyan-500',      label: 'menu.convertLocal',    desc: 'descriptions.convertLocal' },
-    { id: 'clip',     icon: Scissors,   color: 'from-teal-600 to-emerald-500',   label: 'menu.clipMedia',       desc: 'descriptions.clipMedia' },
-    { id: 'info',     icon: Info,       color: 'from-sky-600 to-blue-500',       label: 'menu.mediaInfo',       desc: 'descriptions.mediaInfo' },
-    { id: 'settings', icon: Settings,   color: 'from-gray-600 to-gray-500',      label: 'menu.settings',        desc: 'descriptions.settings' },
-  ] },
-]
+import { countJobs } from '../hooks'
+import { LogOut, ExternalLink, Activity } from 'lucide-react'
+import { menuGroups } from '../menu'
 
 const container = {
   hidden: { opacity: 0 },
@@ -46,7 +15,33 @@ const item = {
   show:   { opacity: 1, y: 0 }
 }
 
-function MainMenu({ setCurrentView, onExit }) {
+/** بطاقةُ المهامِّ فوقَ الأقسام: من أغلقَ النوافذَ المصغَّرةَ يتابعُ منها كلَّ ما يجري. */
+function TasksCard({ jobs, onOpen }) {
+  const { t } = useTranslation()
+  const n = countJobs(jobs)
+  const tone = { running: 'border-gmd-500 text-gmd-100', done: 'border-emerald-800 text-emerald-400', stopped: 'border-amber-800 text-amber-300' }
+  return (
+    <button onClick={onOpen} title={t('descriptions.tasks')} data-tasks-card
+      className="w-full mb-8 glass-panel p-5 flex flex-wrap items-center gap-4 text-start border border-dark-700/50 hover:border-gmd-500/40 hover:bg-dark-800/80 transition-colors">
+      <span className="w-11 h-11 rounded-xl bg-gradient-to-br from-rose-600 to-orange-500 flex items-center justify-center shadow-lg flex-shrink-0">
+        <Activity className={`w-5 h-5 text-white ${n.running ? 'animate-pulse' : ''}`} />
+      </span>
+      <span className="flex-1 min-w-[12rem]">
+        <span className="block font-bold text-base text-white">{t('menu.tasks')}</span>
+        <span className="block text-xs text-dark-400">{t('descriptions.tasks')}</span>
+      </span>
+      <span className="flex flex-wrap gap-2">
+        {Object.keys(tone).map(k => (
+          <span key={k} className={`px-3 py-1 rounded-full border text-sm ${n[k] ? tone[k] : 'border-dark-700 text-dark-400'}`}>
+            {t(`job.${k}`)} <span dir="ltr" className="font-mono">{n[k]}</span>
+          </span>
+        ))}
+      </span>
+    </button>
+  )
+}
+
+function MainMenu({ setCurrentView, onExit, jobs = [] }) {
   const { t, i18n } = useTranslation()
   const isAr = i18n.language === 'ar'
 
@@ -70,6 +65,8 @@ function MainMenu({ setCurrentView, onExit }) {
         </h1>
         <p className="text-dark-400">{t('app.subtitle')}</p>
       </motion.div>
+
+      <TasksCard jobs={jobs} onOpen={() => setCurrentView('tasks')} />
 
       {/* Menu: grouped sections */}
       <div className="space-y-8">

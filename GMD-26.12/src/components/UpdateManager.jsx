@@ -113,6 +113,7 @@ function UpdateManager({ compact = false, onAvailable }) {
       return
     }
     setInfo(res)
+    setChannel(res.channel)
     if (res.updateAvailable) {
       setPhase('available')
       onAvailable && onAvailable(res)

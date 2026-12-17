@@ -3,12 +3,14 @@ import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
   Settings, Globe, RefreshCw, Monitor, Trash2, AlertTriangle,
-  Folder, FolderOpen, ToggleLeft, ToggleRight, Sliders,
+  Folder, ToggleLeft, ToggleRight, Sliders,
   Package, CheckCircle, Copy, ExternalLink, Info, ChevronDown, ChevronUp, Type,
-  ArrowUpCircle, Share2, Send
+  ArrowUpCircle, Share2, Send, Gauge, Puzzle
 } from 'lucide-react'
 import UpdateManager from './UpdateManager'
 import { readSettings } from '../settings'
+import { usePrefs } from '../hooks'
+import { BrowserSettings, DownloadSettings, FolderSettings } from './SettingsDownload'
 
 const REPO_URL = 'https://github.com/SalehGNUTUX/GMD'
 const WEBSITE_URL = 'https://salehgnutux.github.io/GMD'
@@ -38,7 +40,7 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
 
   // Sections expand state
   const [sections, setSections] = useState({
-    general: true, fonts: false, updates: false, paths: false, encoding: false,
+    general: true, fonts: false, download: false, browsers: false, updates: false, paths: false, encoding: false,
     deps: false, app: false, share: false, about: false
   })
 
@@ -84,9 +86,7 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
     setTimeout(() => setShareHint(''), 6000)
   }
 
-  // Default paths settings (localStorage)
-  const [pathsEnabled, setPathsEnabled] = useState(false)
-  const [paths, setPaths] = useState({ video: '', audio: '', documents: '', downloads: '' })
+  const [prefs, setPrefs] = usePrefs()
 
   // Font family setting
   const [fontFamily, setFontFamily] = useState('noto')
@@ -96,22 +96,13 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
 
   // Deps management
   const [detectedPM, setDetectedPM] = useState(null)
-  const [toolStatus, setToolStatus] = useState({ wget: null, aria2c: null })
-  const [toolVersions, setToolVersions] = useState({ 'yt-dlp': null, wget: null, aria2c: null })
+  const [toolStatus, setToolStatus] = useState({ wget: null })
+  const [toolVersions, setToolVersions] = useState({ 'yt-dlp': null, wget: null })
   const [depsLoading, setDepsLoading] = useState(null)
   const [installResult, setInstallResult] = useState({})
 
   useEffect(() => {
     const saved = readSettings()
-    if (saved.defaultPaths) {
-      setPathsEnabled(saved.defaultPaths.enabled || false)
-      setPaths({
-        video:     saved.defaultPaths.video     || '',
-        audio:     saved.defaultPaths.audio     || '',
-        documents: saved.defaultPaths.documents || '',
-        downloads: saved.defaultPaths.downloads || '',
-      })
-    }
     setFontFamily(saved.fontFamily || 'noto')
     setAdvancedEncoding(saved.advancedEncoding || false)
   }, [])
@@ -119,20 +110,6 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
   const saveSettings = (newSettings) => {
     const current = readSettings()
     localStorage.setItem('gmd-settings', JSON.stringify({ ...current, ...newSettings }))
-  }
-
-  const handlePathsEnabledToggle = () => {
-    const newVal = !pathsEnabled
-    setPathsEnabled(newVal)
-    saveSettings({ defaultPaths: { enabled: newVal, ...paths } })
-  }
-
-  const handlePathChange = async (key) => {
-    const folder = await window.electronAPI.selectFolder()
-    if (!folder) return
-    const newPaths = { ...paths, [key]: folder }
-    setPaths(newPaths)
-    saveSettings({ defaultPaths: { enabled: pathsEnabled, ...newPaths } })
   }
 
   const handleAdvancedEncodingToggle = () => {
@@ -156,11 +133,9 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
     setDetectedPM(pm)
     if (pm) {
       const wget  = await window.electronAPI.checkTool('wget')
-      const aria2c = await window.electronAPI.checkTool('aria2c')
-      setToolStatus({ wget, aria2c })
+      setToolStatus({ wget })
       const toFetch = ['yt-dlp']
       if (wget)  toFetch.push('wget')
-      if (aria2c) toFetch.push('aria2c')
       await fetchVersions(toFetch)
     }
     setDepsLoading(null)
@@ -213,13 +188,6 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
   const handleUninstall = async () => {
     await window.electronAPI.uninstall()
   }
-
-  const pathLabels = [
-    { key: 'video',     label: 'settings.videoPath' },
-    { key: 'audio',     label: 'settings.audioPath' },
-    { key: 'documents', label: 'settings.documentsPath' },
-    { key: 'downloads', label: 'settings.downloadsPath' },
-  ]
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-4">
@@ -304,51 +272,20 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
         )}
       </div>
 
-      {/* ── Default Save Paths ── */}
+      {/* ── التنزيلُ والمجلَّداتُ والمتصفّحات ── */}
+      <div className="glass-panel p-5">
+        <SectionHeader icon={Gauge} title={t('settings.download')} expanded={sections.download} onToggle={() => toggleSection('download')} />
+        {sections.download && prefs && <DownloadSettings prefs={prefs} setPrefs={setPrefs} />}
+      </div>
+
       <div className="glass-panel p-5">
         <SectionHeader icon={Folder} title={t('settings.defaultPaths')} expanded={sections.paths} onToggle={() => toggleSection('paths')} />
-        {sections.paths && (
-          <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="mt-3 space-y-4">
-            <p className="text-xs text-dark-400">{t('settings.enableDefaultPathsDesc')}</p>
+        {sections.paths && <FolderSettings />}
+      </div>
 
-            {/* Toggle */}
-            <button
-              onClick={handlePathsEnabledToggle}
-              className="flex items-center gap-3 w-full p-3 rounded-xl border border-dark-600 bg-dark-800/50 hover:border-gmd-500/40 transition-all"
-            >
-              {pathsEnabled ? (
-                <ToggleRight className="w-7 h-7 text-gmd-400 flex-shrink-0" />
-              ) : (
-                <ToggleLeft className="w-7 h-7 text-dark-500 flex-shrink-0" />
-              )}
-              <span className={`font-medium ${pathsEnabled ? 'text-gmd-300' : 'text-dark-400'}`}>
-                {t('settings.enableDefaultPaths')}
-              </span>
-            </button>
-
-            {/* Path inputs */}
-            {pathLabels.map(({ key, label }) => (
-              <div key={key} className={`transition-opacity ${pathsEnabled ? 'opacity-100' : 'opacity-40 pointer-events-none'}`}>
-                <label className="block text-xs text-dark-400 mb-1">{t(label)}</label>
-                <div className="flex gap-2">
-                  <div className="relative flex-1">
-                    <FolderOpen className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-dark-500" />
-                    <input
-                      type="text"
-                      value={paths[key]}
-                      readOnly
-                      placeholder={`~/${key}`}
-                      className="input-field pl-9 text-sm py-2"
-                    />
-                  </div>
-                  <button onClick={() => handlePathChange(key)} className="btn-secondary text-sm px-3 py-2 whitespace-nowrap">
-                    {t('common.chooseFolder')}
-                  </button>
-                </div>
-              </div>
-            ))}
-          </motion.div>
-        )}
+      <div className="glass-panel p-5">
+        <SectionHeader icon={Puzzle} title={t('settings.browsers')} expanded={sections.browsers} onToggle={() => toggleSection('browsers')} />
+        {sections.browsers && prefs && <BrowserSettings prefs={prefs} setPrefs={setPrefs} />}
       </div>
 
       {/* ── Advanced Encoding ── */}
@@ -431,13 +368,13 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
               )}
             </button>
 
-            {/* Install wget / aria2c */}
-            {(['wget', 'aria2c']).map((tool) => (
+            {/* Install wget */}
+            {(['wget']).map((tool) => (
               <div key={tool} className="p-3 rounded-xl border border-dark-600 bg-dark-800/30 space-y-2">
                 <div className="flex items-center gap-3">
                   <div className="flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-medium text-white text-sm">{t(`settings.install${tool === 'wget' ? 'Wget' : 'Aria2'}`)}</span>
+                      <span className="font-medium text-white text-sm">{t('settings.installWget')}</span>
                       {toolStatus[tool] === true && (
                         <CheckCircle className="w-4 h-4 text-emerald-400" />
                       )}

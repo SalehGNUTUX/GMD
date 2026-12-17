@@ -1,10 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { Link, Folder, Zap, ListVideo, Tv, Subtitles, Image, Package, Download } from 'lucide-react'
+import { Link, Zap, ListVideo, Tv, Subtitles, Image, Package, Download } from 'lucide-react'
 import UrlInput from './UrlInput'
-import JobProgress from './JobProgress'
-import { readSettings } from '../settings'
+import { JobList } from './JobCard'
+import SavePath from './SavePath'
+import { useDirs } from '../hooks'
+import { nameFromUrl, videoStep } from '../requests'
+import { videoFormatArgs } from '../quality'
 
 const ytdlpOptions = [
   { id: 'PLAYLIST',      label: 'extra.playlist',      desc: 'extra.playlistDesc',      icon: ListVideo },
@@ -14,88 +17,46 @@ const ytdlpOptions = [
   { id: 'COMPLETE',      label: 'extra.complete',       desc: 'extra.completeDesc',      icon: Package },
 ]
 
-function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, job, onCancel }) {
+function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, jobs }) {
   const { t } = useTranslation()
   const [url, setUrl] = useState('')
   const [savePath, setSavePath] = useState('')
   const [selectedOption, setSelectedOption] = useState('PLAYLIST')
-  const running = !!job
+  const dirs = useDirs()
+  // الترجماتُ والصورُ ليست فيديو، فلكلٍّ مجلَّدُ نوعِه
+  const type = { SUBS: 'documents', THUMBS: 'images' }[selectedOption] || 'video'
 
   // رابطٌ أُعيدت محاولتُه من السجلّ
   useEffect(() => {
     if (retryUrl?.url) setUrl(retryUrl.url)
   }, [retryUrl?.at])
 
-  useEffect(() => {
-    const s = readSettings()
-    if (s.defaultPaths?.enabled && s.defaultPaths?.downloads) {
-      setSavePath(s.defaultPaths.downloads)
-    } else if (s.lastSaveDirs?.extra) {
-      setSavePath(s.lastSaveDirs.extra)
-    }
-  }, [])
-
-  const chooseFolder = async () => {
-    const folder = await window.electronAPI.selectFolder()
-    if (folder) setSavePath(folder)
-  }
-
-  const handleRun = async () => {
-    if (!url.trim()) { alert(t('errors.noUrl')); return }
-    if (!savePath) { alert(t('errors.noFolder')); return }
-
-    const homeDir = await window.electronAPI.getHomeDir()
-    const ytdlp = `${homeDir}/.local/bin/yt-dlp`
-    let cmd, title, text, finalSavePath = savePath
-
+  const handleRun = () => {
+    const target = url.trim()
+    if (!target) { alert(t('errors.noUrl')); return }
+    const dest = savePath || dirs[type].path
+    const side = (...args) => ({ bin: 'yt-dlp', args: [...args, '--skip-download', '-o', `${dest}/%(title).180B`, '--', target] })
+    let step, folder = dest
     switch (selectedOption) {
       case 'PLAYLIST':
-        title = t('extra.playlist')
-        text = t('common.processing')
-        cmd = { bin: ytdlp, args: ['-o', `${savePath}/%(playlist_title)s/%(title)s.%(ext)s`, '--', url.trim()] }
-        break
       case 'CHANNEL':
-        title = t('extra.channel')
-        text = t('common.processing')
-        cmd = { bin: ytdlp, args: ['-o', `${savePath}/%(uploader)s/%(title)s.%(ext)s`, '--', url.trim()] }
+        step = videoStep({ url: target, dest, quality: '1080p', container: 'mp4', whole: true,
+          out: selectedOption === 'CHANNEL' ? '%(uploader,channel|channel).120B/%(title).160B.%(ext)s' : '%(playlist_title,playlist_id|playlist).120B/%(title).160B.%(ext)s' })
         break
-      case 'SUBS':
-        title = t('extra.subtitles')
-        text = t('common.processing')
-        cmd = { bin: ytdlp, args: ['--write-auto-sub', '--skip-download',
-                                   '-o', `${savePath}/%(title)s`, '--', url.trim()] }
-        break
-      case 'THUMBS':
-        title = t('extra.thumbnails')
-        text = t('common.processing')
-        cmd = { bin: ytdlp, args: ['--write-thumbnail', '--skip-download',
-                                   '-o', `${savePath}/%(title)s`, '--', url.trim()] }
-        break
+      case 'SUBS': step = side('--write-sub', '--write-auto-sub'); break
+      case 'THUMBS': step = side('--write-thumbnail'); break
       case 'COMPLETE': {
-        title = t('extra.complete')
-        text = t('common.processing')
-        const stamp = new Date().toISOString().slice(0,19).replace(/[^0-9]/g,'')
-        const completeDir = `${savePath}/complete_${stamp}`
-        cmd = { bin: ytdlp, args: [
-          '-f', 'bestvideo+bestaudio/best',
-          '--write-thumbnail', '--write-sub', '--write-auto-sub', '--all-subs',
-          '--write-description', '--write-info-json',
-          '-o', `${completeDir}/%(title)s.%(ext)s`, '--', url.trim()
-        ] }
-        finalSavePath = completeDir
+        const stamp = new Date().toISOString().slice(0, 19).replace(/[^0-9]/g, '')
+        folder = `${dest}/complete_${stamp}`
+        step = { bin: 'yt-dlp', args: [...videoFormatArgs('1080p', 'mp4'),
+          '--write-thumbnail', '--write-sub', '--write-auto-sub', '--all-subs', '--write-description', '--write-info-json',
+          '-o', `${folder}/%(title).180B.%(ext)s`, '--', target] }
         break
       }
     }
-
-    // Remember last dir
-    const s = readSettings()
-    localStorage.setItem('gmd-settings', JSON.stringify({
-      ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), extra: savePath }
-    }))
-
-    // بوصفٍ يدخلُ السجلَّ ويُتابَعُ في الشاشةِ والشريطِ السفليّ، لا صندوقاً يحجبُ البرنامج
-    await handleRunCommand(cmd, title, text, finalSavePath,
-      { kind: 'extra', url: url.trim(), choice: selectedOption })
+    const label = t(ytdlpOptions.find(o => o.id === selectedOption).label)
+    handleRunCommand(step, `${label} — ${nameFromUrl(target)}`, folder, { kind: 'extra', url: target, choice: selectedOption })
+    setUrl(''); setSavePath('')
   }
 
   const displayOptions = [
@@ -157,27 +118,16 @@ function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, job, onCance
         </button>
       </div>
 
-      {/* Save path */}
-      <div className="glass-panel p-6 space-y-4">
-        <label className="block text-sm font-medium text-dark-300">{t('common.savePath')}</label>
-        <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Folder className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-dark-500 pointer-events-none z-10" />
-            <input type="text" value={savePath} readOnly
-              placeholder={t('common.chooseFolder')} className="input-field ps-12" />
-          </div>
-          <button onClick={chooseFolder} className="btn-secondary whitespace-nowrap">{t('common.chooseFolder')}</button>
-        </div>
-      </div>
-
-      {running && <JobProgress job={job} onCancel={onCancel} />}
+      <SavePath type={type} value={savePath} onChange={setSavePath} />
 
       <div className="flex gap-3 pt-4">
         <button onClick={() => setCurrentView('menu')} className="btn-secondary flex-1">{t('common.back')}</button>
-        <button onClick={handleRun} disabled={running} className="btn-primary flex-1 disabled:opacity-50">
+        <button onClick={handleRun} disabled={!dirs} className="btn-primary flex-1 disabled:opacity-50">
           {t('common.run')}
         </button>
       </div>
+
+      <JobList jobs={jobs} />
     </motion.div>
   )
 }

@@ -77,10 +77,9 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   const shown = await evalJS(`document.body.innerText.includes(${JSON.stringify('v' + PKG_VERSION)})`)
   check('version rendered in the header', shown.value === true)
 
-  // 2. exactly one listener pair, no matter how many operations ran
-  const src = fs.readFileSync(path.join(process.env.SRC, 'src/App.jsx'), 'utf8')
-  check('listeners registered once (mount effect only)',
-        (src.match(/onCommandOutput\(/g)||[]).length === 1 && (src.match(/onCommandDone\(/g)||[]).length === 1)
+  // 2. كلُّ اشتراكٍ يعودُ بدالّةِ فكِّه، فلا تتراكمُ المستمعاتُ مع كلِّ مهمّة
+  const preload = fs.readFileSync(path.join(process.env.SRC, 'electron/preload.js'), 'utf8')
+  check('every subscription can be undone', (preload.match(/ipcRenderer\.on\(/g) || []).length === (preload.match(/ipcRenderer\.removeListener\(/g) || []).length && !/removeAllListeners/.test(preload))
 
   // 3. a REAL conversion through the real IPC, twice, with a hostile filename
   const dir = process.env.FFDIR
@@ -195,6 +194,10 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   const onScreen = () => waitFor(`!!document.querySelector('input[type=text]')`)
   const onMenu = () => waitFor(`!!document.querySelector('h2') && !document.querySelector('input[type=text]')`)
 
+  // لقطاتٌ للمراجعةِ بالعين: GMD_SHOTS=مجلَّد
+  const shot = async name => { if (!process.env.GMD_SHOTS) return
+    await pause(700); const r = await send('Page.captureScreenshot', { format: 'png' })
+    fs.writeFileSync(path.join(process.env.GMD_SHOTS, name + '.png'), Buffer.from((r.result || r).data, 'base64')) }
   const MARK = 'https://example.com/watch?v=kept'
   const navVideo = await nav('تنزيل فيديو', 'Download Video'); await onScreen()
   check('the video screen opens from the menu', navVideo.value === 'ok',
@@ -215,37 +218,152 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   check('the video screen offers container formats', hasContainer.value === true)
   await nav('رجوع', 'Back'); await onMenu()
 
+  // 6.9 كلُّ شاشةٍ تُرسَمُ بلا خطأ
+  for (const [view, ...labels] of [['tasks', 'متابعة المهامّ', 'Task monitor'], ['smart', 'تنزيل وتحويل', 'Download & Convert'], ['extra', 'خيارات إضافية', 'Extra options'], ['files', 'رابط مباشر', 'Direct link'],
+    ['convert', 'تحويل ملفّ', 'Convert a file'], ['shrink', 'تقليص الحجم', 'Shrink files'], ['clip', 'قصّ مقطع', 'Trim a clip'], ['gallery', 'المعرض', 'Gallery'], ['settings', 'الإعدادات', 'Settings']]) {
+    const before = consoleErrors.length
+    // يُنتظَرُ الزرُّ ثمّ تبدّلُ العنوان: مهلةٌ ثابتةٌ تسقطُ حينَ ينشغلُ القرص
+    await waitFor(`[...document.querySelectorAll('button')].some(e => ${JSON.stringify(labels)}.some(w => e.textContent.trim().startsWith(w)))`)
+    const title = `(document.querySelector('main h2')?.textContent || '')`
+    const old = (await evalJS(title)).value
+    const r = await nav(...labels)
+    await waitFor(`${title} && ${title} !== ${JSON.stringify(old)}`); await pause(400)
+    const heading = await evalJS(title)
+    check(`the ${view} screen renders`, r.value === 'ok' && !!heading.value && heading.value !== old && consoleErrors.length === before, heading.value)
+    await evalJS(`document.querySelector('[data-back]')?.click()`); await pause(1200)
+  }
+
+  // 6.92 القائمةُ الجانبيّة: أقسامُ البطاقاتِ نفسُها، وتبقى ظاهرةً عندَ فتحِ قسم
+  await waitFor(`!!document.querySelector('[data-sidebar]') && !!document.querySelector('[data-tasks-card]')`)
+  await shot('home')
+  const missing = await evalJS(`(() => { const side = document.querySelector('[data-sidebar]').innerText
+    return JSON.stringify([...document.querySelectorAll('main h3')].map(h => h.textContent.trim()).filter(x => !side.includes(x))) })()`)
+  check('the sidebar lists every section of the cards', missing.value === '[]', missing.value)
+  await evalJS(`document.querySelector('[data-side=shrink]').click()`)
+  const opened = await waitFor(`document.querySelector('main h2')?.textContent.trim() === document.querySelector('[data-side=shrink]')?.textContent.trim()`)
+  await shot('section')
+  check('a section opens beside it and it stays', opened && (await evalJS(`document.querySelector('[data-side=shrink]').getAttribute('aria-current')`)).value === 'page')
+  await evalJS(`document.querySelector('[data-sidebar-toggle]').click()`)
+  check('it can be hidden', await waitFor(`!document.querySelector('[data-sidebar]')`, 5000))
+  await evalJS(`document.querySelector('[data-sidebar-toggle]').click()`)
+  check('and shown again', await waitFor(`!!document.querySelector('[data-sidebar]')`, 5000))
+  await evalJS(`document.querySelector('[data-side=menu]').click()`)
+
+  // 6.95 بطاقةُ المهامِّ في القائمة، وتصنيفُها إلى جاريةٍ ومنجزةٍ ومتوقّفة
+  await waitFor(`!!document.querySelector('[data-tasks-card]')`)
+  await evalJS(`(() => { for (const [id, sh] of [['tk-ok', 'exit 0'], ['tk-bad', 'exit 3'], ['tk-live', 'sleep 6']])
+    window.electronAPI.runCommand({ jobId: id, kind: 'local', title: id, jobs: [{ bin: 'sh', args: ['-c', sh] }] }) })()`)
+  await waitFor(`/\\D1\\D/.test((document.querySelector('[data-tasks-card]')?.innerText || '') + ' ')`)
+  await evalJS(`document.querySelector('[data-tasks-card]').click()`)
+  const grouped = await waitFor(`['tk-live', 'tk-ok', 'tk-bad'].every(i => document.querySelector('[data-job=' + i + ']'))`)
+  await shot('tasks')
+  check('running, finished and stopped tasks are all listed', grouped)
+  await evalJS(`document.querySelector('[data-group=stopped]').click()`); await pause(300)
+  const onlyStopped = await evalJS(`JSON.stringify([...document.querySelectorAll('[data-job]')].map(e => e.dataset.status).filter(s => s === 'running' || s === 'done'))`)
+  check('the stopped filter shows stopped tasks only', onlyStopped.value === '[]', onlyStopped.value)
+  await evalJS(`window.electronAPI.cancelCommand('tk-live')`)
+  await evalJS(`document.querySelector('[data-back]')?.click()`); await pause(800)
+
   // 7. media:// only serves files the user picked
   const denied = await evalJS(`fetch('media:///etc/passwd').then(r=>'status:'+r.status).catch(e=>'blocked')`)
   check('media:// refuses an un-picked path', denied.value === 'blocked' || denied.error, String(denied.value||denied.error).slice(0,40))
 
-  // 7.1 قسمُ الملفّات: ما جدَّ في مجلَّدِ الحفظِ بعدَ تنزيلٍ ناجحٍ يُسجَّل، ويُخدَمُ
-  //     بـmedia:// بترويسةِ Range (التقديمُ في المشغّلِ يعتمدُ عليها)، ويُنسى بطلب.
-  const fdir = path.join(process.env.FFDIR, 'files-section')
-  fs.rmSync(fdir, { recursive: true, force: true })
-  const token = await evalJS(`window.electronAPI.filesBegin(${JSON.stringify(fdir)})`)
-  check('files-begin creates the folder and returns a token', typeof token.value === 'string' && fs.existsSync(fdir))
-  const made = path.join(fdir, 'report #1 100%.pdf')
-  fs.writeFileSync(path.join(fdir, 'pre-existing.txt'), 'old')
-  const token2 = await evalJS(`window.electronAPI.filesBegin(${JSON.stringify(fdir)})`)
-  fs.writeFileSync(made, 'abcdef')
-  fs.writeFileSync(made + '.aria2', 'ctl')
-  const fin = await evalJS(`window.electronAPI.filesFinish({ token: ${JSON.stringify(token2.value)}, url: 'https://example.org/r.pdf', success: true })`)
-  check('an unfinished aria2c file is not registered', Array.isArray(fin.value) && fin.value.length === 0, JSON.stringify(fin.value))
-  fs.unlinkSync(made + '.aria2')
-  const token3 = await evalJS(`window.electronAPI.filesBegin(${JSON.stringify(fdir)})`)
-  fs.appendFileSync(made, 'g')
-  const fin2 = await evalJS(`window.electronAPI.filesFinish({ token: ${JSON.stringify(token3.value)}, url: 'https://example.org/r.pdf', success: true })`)
-  check('only the file the download produced is registered', JSON.stringify(fin2.value) === JSON.stringify([made]), JSON.stringify(fin2.value))
+  // 7.1 رابطٌ مباشر: يُفرَزُ في مجلَّدِ نوعِه ويُسجَّلُ ويُخدَمُ بـmedia:// بترويسةِ Range
+  const DL = process.env.GMD_TEST_DOWNLOADS
+  const body = Buffer.alloc(3 * 1024 * 1024, 'abcdefg')
+  const site = http.createServer((req, res) => {
+    const slow = req.url.startsWith('/slow')
+    const m = /bytes=(\d+)-(\d*)/.exec(req.headers.range || '')
+    const a = m ? +m[1] : 0, b = m && m[2] ? +m[2] : body.length - 1
+    res.writeHead(m ? 206 : 200, { ETag: '"1"', 'Content-Length': b - a + 1, ...(m ? { 'Content-Range': `bytes ${a}-${b}/${body.length}` } : {}) })
+    if (!slow) return res.end(body.subarray(a, b + 1))
+    let pos = a
+    const step = () => { if (res.destroyed) return; const n = Math.min(pos + 16384, b + 1); res.write(body.subarray(pos, n)); pos = n; pos > b ? res.end() : setTimeout(step, 60) }
+    step()
+  })
+  await new Promise(r => site.listen(0, '127.0.0.1', r))
+  const origin = `http://127.0.0.1:${site.address().port}`
+  const fetchJob = (file, id, extra = '') => evalJS(`window.electronAPI.runCommand({ jobId: '${id}', kind: 'files', title: '${id}', url: '${origin}${file}', ${extra} jobs: [{ op: 'fetch', url: '${origin}${file}' }] })`)
+  const got = await fetchJob('/report%20%231%20100%25.pdf', 't-doc')
+  const made = path.join(DL, 'GMD', 'Documents', 'report #1 100%.pdf')
+  check('a document lands in the documents folder', got.value?.success === true && got.value.files[0] === made && fs.existsSync(made), JSON.stringify(got.value?.files || got.value || got.error))
   const listed = await evalJS(`window.electronAPI.filesList()`)
-  check('files-list returns the registered file', (listed.value || []).some(e => e.path === made && e.size === 7))
+  check('files-list returns the downloaded file', (listed.value || []).some(e => e.path === made && e.size === body.length))
   const ranged = await evalJS(`fetch('media://' + ${JSON.stringify(made)}.split('/').map(encodeURIComponent).join('/'), { headers: { Range: 'bytes=2-4' } }).then(async r => r.status + ':' + await r.text()).catch(e => 'error:' + e.message)`)
   check('media:// serves a name with # and % and honours Range', ranged.value === '206:cde', String(ranged.value))
-  const failed = await evalJS(`window.electronAPI.filesFinish({ token: ${JSON.stringify(token.value)}, url: 'x', success: false })`)
-  check('a failed download registers nothing', Array.isArray(failed.value) && failed.value.length === 0)
+  const bad = await evalJS(`window.electronAPI.runCommand({ jobId: 't-bad', title: 'b', jobs: [{ op: 'fetch', url: 'http://127.0.0.1:1/x.zip' }] })`)
+  const now = await evalJS(`window.electronAPI.filesList()`)
+  check('a failed download registers nothing', bad.value?.success === false && now.value.length === listed.value.length)
+
+  // 7.1ب النوافذُ المصغَّرة: واحدةٌ لكلِّ تنزيل، وإغلاقُها لا يوقفُه، وتُعادُ
+  const pages = async () => (await get('http://127.0.0.1:9222/json')).filter(t => t.type === 'page' && /[?]mini=/.test(t.url))
+  const until = async (fn, ms = 30000) => { for (const end = Date.now() + ms; Date.now() < end; await new Promise(r => setTimeout(r, 200))) { const v = await fn(); if (v) return v } return null }
+  evalJS(`window.__slow = [1, 2].map(n => window.electronAPI.runCommand({ jobId: 't-slow' + n, kind: 'files', mini: true, title: 'slow' + n, jobs: [{ op: 'fetch', url: '${origin}/slow' + n + '.zip' }] })); 0`)
+  const two = await until(async () => { const l = await pages(); return l.length === 2 && l })
+  check('each download opens its own window', !!two)
+  const state = await evalJS(`window.electronAPI.jobsList().then(l => l.filter(j => /^t-slow/.test(j.jobId)).map(j => [j.status, j.percent]))`)
+  check('two downloads of one section run at once', state.value?.length === 2 && state.value.every(x => x[0] === 'running'), JSON.stringify(state.value))
+  const first = two?.find(p => /t-slow1/.test(p.url))
+  if (first) {
+    const w = new WebSocket(first.webSocketDebuggerUrl)
+    await new Promise(r => w.addEventListener('open', r))
+    const run = expression => new Promise(r => { w.addEventListener('message', function h(e) { const m = JSON.parse(e.data); if (m.id === 1) { w.removeEventListener('message', h); r(m.result?.result?.value) } }); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })) })
+    const bar = await until(() => run(`document.querySelector('[role=progressbar]') ? document.body.innerText : ''`))
+    check('the window shows size and speed', /MB/.test(bar || '') && /\/s/.test(bar || ''), JSON.stringify(String(bar).slice(0, 120)))
+    run('window.electronAPI.close(); 0')
+  }
+  check('closing a window removes it', !!(await until(async () => (await pages()).length === 1)))
+  const alive = await evalJS(`window.electronAPI.jobsList().then(l => l.find(j => j.jobId === 't-slow1').status)`)
+  check('and the download goes on', alive.value === 'running', alive.value)
+  await evalJS(`window.electronAPI.openMini('t-slow1')`)
+  check('it can be reopened', !!(await until(async () => (await pages()).length === 2)))
+  const both = await evalJS(`Promise.all(window.__slow).then(l => l.map(r => r.success && r.files[0]))`)
+  check('both finish in the archives folder', both.value?.every(f => f && f.startsWith(path.join(DL, 'GMD', 'Archives'))), JSON.stringify(both.value || both.error))
+  // معلوماتُ كلِّ مهمّةٍ وأزرارُها في «متابعة المهامّ»
+  await evalJS(`document.querySelector('[data-side=tasks]')?.click()`)
+  const told = await waitFor(`[...document.querySelectorAll('[data-job]')].some(e => e.innerText.includes('slow1.zip') && e.querySelector('[data-details]')
+    && e.innerText.includes('3.00 MB') && e.innerText.includes('ZIP') && e.querySelectorAll('button').length >= 5)`, 8000)
+  check('a finished download shows its details and actions', told)
+  await evalJS(`[...document.querySelectorAll('[data-job]')].find(e => e.innerText.includes('slow1.zip'))?.scrollIntoView()`)
+  await shot('details')
+  await evalJS(`document.querySelector('[data-type=archives]')?.click()`)
+  const zips = await waitFor(`(() => { const l = [...document.querySelectorAll('[data-job]')].map(e => e.innerText)
+    return l.length === 2 && l.every(x => x.includes('.zip')) && document.querySelector('[data-type=archives]').innerText.includes('2') })()`, 5000)
+  check('tasks are filtered by file type', zips)
+  await evalJS(`document.querySelector('[data-type]')?.scrollIntoView({ block: 'center' })`)
+  await shot('types')
+  await evalJS(`document.querySelector('[data-type=all]')?.click()`)
+  await evalJS(`document.querySelector('[data-side=menu]')?.click()`)
+  check('the finished window offers preview-time actions', !!(await until(async () => {
+    const p = (await pages()).find(x => /t-slow2/.test(x.url)); if (!p) return false
+    const w = new WebSocket(p.webSocketDebuggerUrl); await new Promise(r => w.addEventListener('open', r))
+    const n = await new Promise(r => { w.addEventListener('message', e => r(JSON.parse(e.data).result?.result?.value)); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `document.querySelector('[data-status=done]')?.querySelectorAll('button').length || 0` } })) })
+    w.close(); return n >= 3 })))
+
+  // 7.1ج الجسرُ مع المتصفّح
+  const bridge = (origin, p, b = {}) => new Promise(resolve => {
+    const r = http.request({ host: '127.0.0.1', port: +process.env.GMD_BRIDGE_PORT, path: p, method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' } },
+      res => { let d = ''; res.on('data', c => { d += c }); res.on('end', () => resolve([res.statusCode, d])) })
+    r.on('error', e => resolve([0, e.message])); r.end(JSON.stringify(b))
+  })
+  const ours = 'chrome-extension://' + require(path.join(process.env.SRC, 'extension/id.json')).chrome
+  check('a web page cannot reach the bridge', (await bridge('https://evil.example', '/hello'))[0] === 403)
+  check('another extension cannot either', (await bridge('chrome-extension://' + 'a'.repeat(32), '/hello'))[0] === 403)
+  check('our extension is answered', /"app":"gmd"/.test((await bridge(ours, '/hello'))[1]))
+  check('a non-web link is refused', (await bridge(ours, '/add', { url: 'file:///etc/passwd' }))[0] === 400)
+  await bridge(ours, '/add', { url: origin + '/from-browser.deb', kind: 'file' })
+  check('a link from the browser is downloaded and sorted', !!(await until(() => fs.existsSync(path.join(DL, 'GMD', 'Packages', 'from-browser.deb')))))
+  const hist = await until(async () => (await evalJS(`JSON.parse(localStorage.getItem('gmd-history') || '[]').find(e => e.url.endsWith('from-browser.deb'))?.status`)).value === 'ok')
+  check('and it is in the history', !!hist)
+
+  // 7.1د المجلَّدُ لا يُثبَّتُ إلّا ممّا اختارَه المستخدم
+  const pin = await evalJS(`window.electronAPI.setDir('images', '/etc').then(d => d.images.path)`)
+  check('a folder the user did not pick cannot become a default', pin.value === path.join(DL, 'GMD', 'Images'), pin.value)
+
   await evalJS(`window.electronAPI.filesForget([${JSON.stringify(made)}])`)
   const after = await evalJS(`window.electronAPI.filesList()`)
   check('files-forget drops the entry and keeps the file', !(after.value || []).some(e => e.path === made) && fs.existsSync(made))
+  site.close(); site.closeAllConnections()
 
   // 7.2 حدودُ ما يُطلَبُ من main
   const refused = await evalJS(`window.electronAPI.runCommand({ title: 'x', jobs: [{ bin: 'bash', args: ['-c', 'echo pwned'] }] })`)
@@ -259,7 +377,7 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   const dl = await evalJS(`window.electronAPI.updateDownload({ name: '../../evil', url: 'https://example.org/x', size: 1 })`)
   check('update-download refuses an asset it did not offer', dl.value?.ok === false && dl.value?.error === 'not-offered', JSON.stringify(dl.value))
   const uniq = await evalJS(`window.electronAPI.uniquePath(${JSON.stringify(made)})`)
-  check('unique-path never returns an existing file', uniq.value === path.join(fdir, 'report #1 100% (1).pdf'), uniq.value)
+  check('unique-path never returns an existing file', uniq.value === path.join(path.dirname(made), 'report #1 100% (1).pdf'), uniq.value)
 
 
   // 8. self-update: real check against the GitHub releases API

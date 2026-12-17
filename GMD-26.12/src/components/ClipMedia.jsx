@@ -2,12 +2,15 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
-  Link, Folder, Scissors, File, HardDrive, Film, Music2,
+  Link, Scissors, File, HardDrive, Film, Music2,
   Info, ToggleLeft, ToggleRight, ChevronDown, ChevronUp
 } from 'lucide-react'
 import UrlInput from './UrlInput'
 import { mediaUrl } from '../library'
-import { readSettings } from '../settings'
+import { useDirs } from '../hooks'
+import { nameFromUrl, videoStep } from '../requests'
+import SavePath from './SavePath'
+import { JobList, baseName } from './JobCard'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function pad(n) { return String(Math.floor(n)).padStart(2, '0') }
@@ -108,7 +111,7 @@ function TimeInput({ label, valueSecs, onChange, maxSecs }) {
 
 // ─── Output format options ────────────────────────────────────────────────────
 const outFormats = [
-  { id: 'mp4',  label: 'MP4',  opts: '-c:v libx264 -crf 23 -c:a aac -b:a 192k' },
+  { id: 'mp4',  label: 'MP4',  opts: '-c:v libx264 -crf 20 -profile:v high -pix_fmt yuv420p -c:a aac -ac 2 -b:a 160k -movflags +faststart' },
   { id: 'mkv',  label: 'MKV',  opts: '-c:v libx264 -crf 23 -c:a aac' },
   { id: 'mp3',  label: 'MP3',  opts: '-vn -c:a libmp3lame -b:a 192k' },
   { id: 'm4a',  label: 'M4A',  opts: '-vn -c:a aac -b:a 192k' },
@@ -117,7 +120,7 @@ const outFormats = [
 ]
 
 // ─── Main component ───────────────────────────────────────────────────────────
-function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
+function ClipMedia({ setCurrentView, handleRunCommand, presetFile, jobs }) {
   const { t } = useTranslation()
   const [clipType, setClipType]     = useState('url')
   const [url, setUrl]               = useState('')
@@ -135,11 +138,8 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
 
   const duration = fileInfo?.durationSeconds || 0
 
-  useEffect(() => {
-    const s = readSettings()
-    if (s.defaultPaths?.enabled && s.defaultPaths?.documents) setSavePath(s.defaultPaths.documents)
-    else if (s.lastSaveDirs?.clip) setSavePath(s.lastSaveDirs.clip)
-  }, [])
+  const dirs = useDirs()
+  const dest = savePath || (clipType === 'url' ? dirs?.video.path : filePath.replace(/\/[^/]*$/, '')) || ''
 
   /** يفتحُ ملفّاً بعينِه: من نافذةِ الاختيارِ أو من المعرض. */
   const loadFile = async (file) => {
@@ -155,7 +155,6 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
       setStartSec(0)
       setEndSec(Math.min(dur, 60))
     }
-    if (!savePath) setSavePath(file.substring(0, file.lastIndexOf('/')))
   }
 
   const chooseFile = async () => loadFile(await window.electronAPI.selectFile())
@@ -166,11 +165,6 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
     if (presetFile?.path) loadFile(presetFile.path)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [presetFile?.at])
-
-  const chooseFolder = async () => {
-    const folder = await window.electronAPI.selectFolder()
-    if (folder) setSavePath(folder)
-  }
 
   // ─── Custom drag logic for trim bar ────────────────────────────────────────
   const posFromEvent = (e) => {
@@ -214,25 +208,19 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
   const handleClip = async () => {
     if (clipType === 'url' && !url.trim()) { alert(t('errors.noUrl')); return }
     if (clipType === 'file' && !filePath)  { alert(t('errors.noFile')); return }
-    if (!savePath) { alert(t('errors.noFolder')); return }
 
     const start = ffmpegTimecode(startSec)
     const end   = ffmpegTimecode(endSec)
-    const homeDir = await window.electronAPI.getHomeDir()
-    const ytdlp = `${homeDir}/.local/bin/yt-dlp`
     let job
 
     if (clipType === 'url') {
-      job = {
-        bin: ytdlp,
-        args: ['--download-sections', `*${start}-${end}`, '--force-keyframes-at-cuts',
-               '-o', `${savePath}/%(title)s_clip.%(ext)s`, '--', url.trim()]
-      }
+      job = videoStep({ url: url.trim(), dest, quality: '1080p', container: 'mp4', out: '%(title).170B_clip.%(ext)s',
+        clip: { from: startSec, to: endSec } })
     } else {
       const ext  = convertMode ? outFormat : filePath.split('.').pop()
       const base = filePath.split('/').pop().replace(/\.[^/.]+$/, '')
       // مقطعٌ ثانٍ من الملفِّ نفسِه لا يمحو الأوّل
-      const out  = await window.electronAPI.uniquePath(`${savePath}/${base}_clip.${ext}`)
+      const out  = await window.electronAPI.uniquePath(`${dest}/${base}_clip.${ext}`)
       // encOpts comes from the constant outFormats table, so splitting it is safe
       const encOpts = (convertMode ? outFormats.find(f => f.id === outFormat)?.opts || '-c copy' : '-c copy')
         .split(' ').filter(Boolean)
@@ -243,10 +231,8 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
       }
     }
 
-    const s = readSettings()
-    localStorage.setItem('gmd-settings', JSON.stringify({ ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), clip: savePath } }))
-
-    await handleRunCommand(job, t('clip.title'), t('clip.trimming'), savePath)
+    handleRunCommand(job, clipType === 'url' ? nameFromUrl(url) : `${t('clip.title')} — ${baseName(filePath)}`, dest, { kind: 'local-clip' })
+    setSavePath('')
   }
 
   // Media preview URL (media:// protocol serves local files)
@@ -448,22 +434,15 @@ function ClipMedia({ setCurrentView, handleRunCommand, presetFile }) {
         </div>
       </div>
 
-      {/* Save path */}
-      <div className="glass-panel p-6 space-y-4">
-        <label className="block text-sm font-medium text-dark-300">{t('common.savePath')}</label>
-        <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Folder className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-dark-500" />
-            <input type="text" value={savePath} readOnly placeholder={t('common.chooseFolder')} className="input-field ps-12" />
-          </div>
-          <button onClick={chooseFolder} className="btn-secondary whitespace-nowrap">{t('common.chooseFolder')}</button>
-        </div>
-      </div>
+      <SavePath {...(clipType === 'url' ? { type: 'video' } : { fallback: filePath.replace(/\/[^/]*$/, '') })}
+        value={savePath} onChange={setSavePath} placeholder={t('folder.beside')} />
 
       <div className="flex gap-3 pt-4">
         <button onClick={() => setCurrentView('menu')} className="btn-secondary flex-1">{t('common.back')}</button>
         <button onClick={handleClip} className="btn-primary flex-1">{t('clip.trim')}</button>
       </div>
+
+      <JobList jobs={jobs} />
     </motion.div>
   )
 }

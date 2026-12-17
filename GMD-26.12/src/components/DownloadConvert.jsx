@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { Link, Folder, Brain, FileAudio, Film } from 'lucide-react'
+import { Link, Brain, FileAudio, Film } from 'lucide-react'
 import UrlInput from './UrlInput'
-import JobProgress from './JobProgress'
-import { qualities, videoFormatArgs } from '../quality'
-import { readSettings } from '../settings'
+import { JobList } from './JobCard'
+import SavePath from './SavePath'
+import { qualities } from '../quality'
+import { useDirs } from '../hooks'
+import { audioStep, nameFromUrl, videoStep } from '../requests'
 
 const formats = [
   { id: 'mp3', label: 'MP3', type: 'audio', ext: 'mp3' },
@@ -24,34 +26,20 @@ const formats = [
  * البرنامجَ كلَّه طوالَ التنزيل، ولا يُكتَبُ في السجلِّ فلا تُعادُ محاولتُه. وهو
  * الآنَ كقسمَي الفيديو والصوت: تقدُّمٌ في الشاشةِ وشريطٌ سفليٌّ وسجلّ.
  */
-function DownloadConvert({ setCurrentView, handleRunCommand, retryUrl, job, onCancel }) {
+function DownloadConvert({ setCurrentView, handleRunCommand, retryUrl, jobs }) {
   const { t } = useTranslation()
   const [url, setUrl] = useState('')
   const [savePath, setSavePath] = useState('')
   const [selectedFormat, setSelectedFormat] = useState('mp3')
-  const [selectedQuality, setSelectedQuality] = useState('best')
+  const [selectedQuality, setSelectedQuality] = useState('1080p')
   const [showQuality, setShowQuality] = useState(false)
-  const running = !!job
+  const dirs = useDirs()
+  const type = formats.find(f => f.id === selectedFormat).type
 
   // رابطٌ أُعيدت محاولتُه من السجلّ
   useEffect(() => {
     if (retryUrl?.url) setUrl(retryUrl.url)
   }, [retryUrl?.at])
-
-  useEffect(() => {
-    const s = readSettings()
-    const fmt = formats.find(f => f.id === selectedFormat)
-    if (s.defaultPaths?.enabled) {
-      setSavePath(fmt?.type === 'video' ? (s.defaultPaths.video || '') : (s.defaultPaths.audio || ''))
-    } else if (s.lastSaveDirs?.smart) {
-      setSavePath(s.lastSaveDirs.smart)
-    }
-  }, [])
-
-  const chooseFolder = async () => {
-    const folder = await window.electronAPI.selectFolder()
-    if (folder) setSavePath(folder)
-  }
 
   const handleFormatChange = (fmtId) => {
     setSelectedFormat(fmtId)
@@ -59,30 +47,15 @@ function DownloadConvert({ setCurrentView, handleRunCommand, retryUrl, job, onCa
     setShowQuality(fmt.type === 'video')
   }
 
-  const handleDownload = async () => {
-    if (!url.trim()) { alert(t('errors.noUrl')); return }
-    if (!savePath) { alert(t('errors.noFolder')); return }
-
-    const homeDir = await window.electronAPI.getHomeDir()
-    const ytdlp = `${homeDir}/.local/bin/yt-dlp`
-    const fmt = formats.find(f => f.id === selectedFormat)
-    let args
-
-    if (fmt.type === 'video') {
-      args = [...videoFormatArgs(selectedQuality), '--merge-output-format', fmt.ext]
-    } else {
-      args = ['--extract-audio', '--audio-format', fmt.ext, '--audio-quality', '0']
-    }
+  const handleDownload = () => {
     const target = url.trim()
-    args.push('-o', `${savePath}/%(title)s.%(ext)s`, '--', target)
-
-    const s = readSettings()
-    localStorage.setItem('gmd-settings', JSON.stringify({
-      ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), smart: savePath },
-    }))
-
-    await handleRunCommand({ bin: ytdlp, args }, t('menu.downloadConvert'), t('common.processing'), savePath,
-      { kind: 'convert', url: target, choice: fmt.id })
+    if (!target) { alert(t('errors.noUrl')); return }
+    const dest = savePath || dirs[type].path
+    const step = type === 'video'
+      ? videoStep({ url: target, dest, quality: selectedQuality, container: selectedFormat })
+      : audioStep({ url: target, dest, format: selectedFormat })
+    handleRunCommand(step, nameFromUrl(target), dest, { kind: 'convert', url: target, choice: selectedFormat })
+    setUrl(''); setSavePath('')
   }
 
   return (
@@ -133,23 +106,14 @@ function DownloadConvert({ setCurrentView, handleRunCommand, retryUrl, job, onCa
         </motion.div>
       )}
 
-      <div className="glass-panel p-6 space-y-4">
-        <label className="block text-sm font-medium text-dark-300">{t('common.savePath')}</label>
-        <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Folder className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-dark-500 pointer-events-none z-10" />
-            <input type="text" value={savePath} readOnly placeholder={t('common.chooseFolder')} className="input-field ps-12" />
-          </div>
-          <button onClick={chooseFolder} className="btn-secondary whitespace-nowrap">{t('common.chooseFolder')}</button>
-        </div>
-      </div>
-
-      {running && <JobProgress job={job} onCancel={onCancel} />}
+      <SavePath type={type} value={savePath} onChange={setSavePath} />
 
       <div className="flex gap-3 pt-4">
         <button onClick={() => setCurrentView('menu')} className="btn-secondary flex-1">{t('common.back')}</button>
-        <button onClick={handleDownload} disabled={running} className="btn-primary flex-1 disabled:opacity-50">{t('common.run')}</button>
+        <button onClick={handleDownload} disabled={!dirs} className="btn-primary flex-1 disabled:opacity-50">{t('common.run')}</button>
       </div>
+
+      <JobList jobs={jobs} />
     </motion.div>
   )
 }

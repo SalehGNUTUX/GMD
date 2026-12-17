@@ -11,7 +11,7 @@
 
 <div align="center">
 
-![الإصدار](https://img.shields.io/badge/إصدار-26.12.1-brightgreen)
+![الإصدار](https://img.shields.io/badge/إصدار-26.12.2-brightgreen)
 ![الترخيص](https://img.shields.io/badge/ترخيص-GPL%20v3-blue)
 ![المنصة](https://img.shields.io/badge/منصة-غنو%2Fلينكس-green)
 ![المطور](https://img.shields.io/badge/المطور-GNUTUX-orange)
@@ -59,9 +59,14 @@
 |--------|-----------|
 | 📹 **تنزيل فيديو** | اختيار الجودة: أفضل متاحة، 1080p، 720p، 480p |
 | 🎵 **تنزيل صوت** | صيغ: MP3، M4A، OGG، OPUS، FLAC، WAV |
+| 📺 **MP4 لكلّ الأجهزة** | ‏H.264 وAAC كي يعمل على التلفاز القديم، ويُحوَّل ما خالف وحده |
+| 🗜️ **تقليص الحجم** | خفيف ومتوسّط وقويّ، أو حجم تحدّده أنت — مع التنزيل أو لملفّات الجهاز |
+| 🚀 **تنزيل مقسَّم** | 8 أجزاء معاً لكلّ ملفّ (من 1 إلى 32)، مع استئناف ما انقطع |
+| 🗂️ **مهامّ متوازية** | أكثر من تنزيل معاً، ولكلٍّ نافذة مصغَّرة ترتفع عند الاكتمال |
+| 🧩 **إضافة المتصفّح** | لعائلتَي كروم وفايرفوكس: تكشف المقاطع والروابط وترسلها إلى GMD |
 | 🧠 **تنزيل وتحويل** | تنزيل وتحويل مباشر إلى أي صيغة |
 | ⚡ **خيارات إضافية** | قوائم تشغيل · قنوات · ترجمات · صور مصغرة · تنزيل شامل |
-| 🔗 **رابط مباشر** | أيّ ملفّ برابطه بـ wget أو aria2c، وقسم «الملفّات» يعرضه مصنّفاً بالنوع والامتداد مع بحث وترتيب وتجميع |
+| 🔗 **رابط مباشر** | أيّ ملفّ برابطه، ويُحفَظ في مجلَّد نوعه. وقسم «الملفّات» يعرضه مصنّفاً بالنوع والامتداد مع بحث وترتيب وتجميع |
 
 ### معالجة الملفات المحلية
 | الميزة | التفاصيل |
@@ -73,9 +78,10 @@
 ### الإعدادات والتخصيص
 - 🌐 تبديل اللغة: عربي (RTL) ↔ إنجليزي (LTR)
 - 🔤 اختيار الخط: **Noto Sans Arabic** أو **Ubuntu Arabic** مع معاينة فورية
-- 📁 مجلدات حفظ افتراضية لكل نوع (فيديو، صوت، مستندات، تنزيلات)
+- 📁 مجلّد لكلّ نوع داخل `GMD` في التنزيلات (فيديو، صوت، مستندات، أرشيفات، صور، حزم)
+- 🧲 البقاء في شريط النظام عند إغلاق النافذة، والبدء مع النظام
 - ⚙️ ترميزات متقدمة عند تحويل الملفات
-- 🔧 إدارة الاعتماديات: تثبيت wget/aria2c، تحديث yt-dlp مع عرض رقم الإصدار
+- 🔧 إدارة الاعتماديات: تثبيت wget، تحديث yt-dlp مع عرض رقم الإصدار
 - 🖥️ إصلاح أيقونة سطح المكتب، إلغاء التثبيت الكامل
 
 ### التحديث الذاتي
@@ -95,10 +101,21 @@
 
 | المتطلب | الحد الأدنى | الملاحظة |
 |---------|------------|---------|
-| **Node.js** | 18+ | للتطوير والبناء |
+| **Node.js** | 22+ | للتطوير والبناء |
 | **yt-dlp** | آخر إصدار | `~/.local/bin/yt-dlp` — يُثبَّت من الإعدادات |
 | **ffmpeg** | أي إصدار | مطلوب للتحويل والقص |
-| **wget** أو **aria2c** | اختياري | للتنزيل المباشر من روابط |
+| **wget** | اختياري | لروابط ftp وخلف الوسيط (proxy) |
+
+---
+
+## 🧩 إضافة المتصفّح
+
+يقترح GMD تثبيتها حين يُفتَح متصفّح ليست فيه، وهي في **الإعدادات ← المتصفّحات** كذلك.
+
+- **كروم وما بُني عليه** (Brave وChromium وEdge وVivaldi وOpera…): انقر «ثبّت» في نافذة GMD، ثمّ أغلق المتصفّح كلّه وافتحه. وإن لم تظهر فالطريقة اليدويّة في النافذة نفسها.
+- **فايرفوكس وما بُني عليه**: افتح `about:debugging`، واختر «هذا الـFirefox»، ثمّ «تحميل إضافة مؤقّتة». وتُزال عند إغلاق المتصفّح، لأنّ فايرفوكس لا يُبقي إلّا ما وقّعته موزيلا، والنسخة الموقَّعة لم تصدر بعد.
+
+تتّصل الإضافة بالبرنامج على الجهاز نفسه (`127.0.0.1`) ولا ترسل شيئاً إلى سواه.
 
 ---
 
@@ -167,9 +184,9 @@ npx electron-builder --linux rpm
 الحزم تُوضع في مجلد `dist-electron/`:
 ```
 app/dist-electron/
-├── GMD-26.12.1-x86_64.AppImage
-├── GMD-26.12.1-amd64.deb
-└── GMD-26.12.1-x86_64.rpm
+├── GMD-26.12.2-x86_64.AppImage
+├── GMD-26.12.2-amd64.deb
+└── GMD-26.12.2-x86_64.rpm
 ```
 
 > أسماءُ الحزمِ تختلفُ باختلافِ المعماريّةِ والصيغة: لاحقةُ المعماريّةِ في
@@ -179,21 +196,21 @@ app/dist-electron/
 
 ## 📥 تنزيل الحزم الجاهزة
 
-### الإصدار 26.12.1 (الأحدث · مستقرّ)
+### الإصدار 26.12.2 (الأحدث · مستقرّ)
 
 للحواسيبِ ذاتِ المعماريّةِ **x86_64**:
 
 | الحزمة | الرابط | التحقّق |
 |--------|--------|---------|
-| 🐧 **AppImage** | [GMD-26.12.1-x86_64.AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-x86_64.AppImage) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
-| 🐧 **DEB** | [GMD-26.12.1-amd64.deb](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-amd64.deb) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
-| 🐧 **RPM** | [GMD-26.12.1-x86_64.rpm](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-x86_64.rpm) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-x64.txt) |
+| 🐧 **AppImage** | [GMD-26.12.2-x86_64.AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-x86_64.AppImage) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-x64.txt) |
+| 🐧 **DEB** | [GMD-26.12.2-amd64.deb](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-amd64.deb) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-x64.txt) |
+| 🐧 **RPM** | [GMD-26.12.2-x86_64.rpm](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-x86_64.rpm) | [SHA256SUMS-x64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-x64.txt) |
 
 وللمعماريّةِ **arm64**:
-[AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-arm64.AppImage) ·
-[DEB](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-arm64.deb) ·
-[RPM](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/GMD-26.12.1-aarch64.rpm) ·
-[SHA256SUMS-arm64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.1/SHA256SUMS-arm64.txt)
+[AppImage](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-arm64.AppImage) ·
+[DEB](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-arm64.deb) ·
+[RPM](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/GMD-26.12.2-aarch64.rpm) ·
+[SHA256SUMS-arm64.txt](https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.2/SHA256SUMS-arm64.txt)
 
 > وأحدثُ إصدارٍ دائماً في [صفحة الإصدارات](https://github.com/SalehGNUTUX/GMD/releases/latest).
 
@@ -271,12 +288,19 @@ bash <(curl -sL https://raw.githubusercontent.com/SalehGNUTUX/GMD/main/gmd-gui)
 app/
 ├── electron/
 │   ├── main.js          # العملية الرئيسية — كل عمليات النظام
+│   ├── runner.js        # المهامّ: تنزيل وتحويل وطوابير وتقدُّم
+│   ├── segments.js      # التنزيل المقسَّم والاستئناف
+│   ├── media.js         # التوافق والتقليص (ffmpeg)
+│   ├── windows.js       # النوافذ المصغَّرة وأيقونة الشريط
+│   ├── bridge.js        # الوصل بإضافة المتصفّح
 │   ├── updater.js       # التحقُّق من التحديثات وتنزيلها وتثبيتها
 │   └── preload.js       # جسر IPC بين Electron وReact
 ├── src/
 │   ├── App.jsx          # جذر التطبيق، التوجيه بين الشاشات
 │   ├── components/
 │   │   ├── MainMenu.jsx       # القائمة الرئيسية
+│   │   ├── Sidebar.jsx        # القائمة الجانبيّة
+│   │   ├── Tasks.jsx          # متابعة المهامّ
 │   │   ├── DownloadVideo.jsx  # تنزيل فيديو
 │   │   ├── DownloadAudio.jsx  # تنزيل صوت
 │   │   ├── DownloadConvert.jsx # تنزيل وتحويل
@@ -290,6 +314,7 @@ app/
 │   │   ├── ar.json      # الترجمة العربية (الافتراضية)
 │   │   └── en.json      # الترجمة الإنجليزية
 │   └── index.css        # التنسيقات العامة والخطوط
+├── extension/           # إضافة المتصفّح (كروم وفايرفوكس)
 ├── fonts/               # خطوط مدمجة
 │   ├── NotoSansArabic-Regular.ttf
 │   ├── NotoSansArabic.ttf
@@ -305,7 +330,7 @@ app/
 - **`media://`** — يخدم ملفات الوسائط المحلية للمعاينة داخل التطبيق
 
 ### تدفق البيانات
-- **أوامر الصدفة** (yt-dlp, ffmpeg): `App.jsx` → IPC `run-command` → `spawn('bash')` في `main.js`، المخرجات تُبثّ عبر `command-output`/`command-done`
+- **المهامّ** (yt-dlp, ffmpeg، والروابط المباشرة): `App.jsx` → IPC `run-command` → `runner.js` الذي يُشغِّلها بمصفوفة وسائط بلا صدفة، وتُبثّ الحالة عبر `job-state` إلى كلّ النوافذ
 - **نوافذ الحوار**: تمر عبر `showDialog()` في `main.js` مع `moveTop()` + `focus()` لضمان ظهورها
 - **الإعدادات**: محفوظة في `localStorage` تحت المفتاح `gmd-settings`
 

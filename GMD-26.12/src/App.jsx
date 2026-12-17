@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { AnimatePresence, motion } from 'framer-motion'
 import Header from './components/Header'
 import MainMenu from './components/MainMenu'
+import Sidebar from './components/Sidebar'
 import DownloadVideo from './components/DownloadVideo'
 import DownloadAudio from './components/DownloadAudio'
 import DownloadConvert from './components/DownloadConvert'
@@ -16,6 +17,8 @@ import Player from './components/Player'
 import PlayerBar from './components/PlayerBar'
 import Settings from './components/Settings'
 import History from './components/History'
+import Tasks from './components/Tasks'
+import Shrink from './components/Shrink'
 import ProgressModal from './components/ProgressModal'
 import ResultModal from './components/ResultModal'
 import { AlertTriangle, ArrowUpCircle, X, Loader2 } from 'lucide-react'
@@ -23,89 +26,30 @@ import { readUpdatePrefs } from './components/UpdateManager'
 import { finishHistory, settleOrphans, startHistory } from './history'
 import { clearPosition, loadQueue, loadVolume, mediaUrl, positionOf, savePosition, saveQueue, saveVolume } from './library'
 import { readSettings } from './settings'
+import { isLive, useJobs } from './hooks'
+import { browserStep, nameFromUrl } from './requests'
+import { percentText } from './format'
 
 /** حالةُ قسمٍ فارغة. الحقولُ كلُّها هنا كي لا يُنسى واحدٌ عندَ التصفير. */
 const EMPTY_SECTION = {
   url: '', savePath: '', quality: '1080p', container: 'mp4', format: 'mp3',
   playlist: null, selected: null, clipOn: false, clipFrom: '', clipTo: '',
+  shrink: { level: '', sizeMB: '', hevc: false },
   // معلوماتُ الرابطِ تُجلَبُ من تلقائِها بعدَ لصقِه — انظر `useAutoInfo`
   info: null, infoLoading: false, infoError: null,
-}
-
-/**
- * يقرأُ خرجَ yt-dlp/ffmpeg فيعرفُ المرحلةَ وموضعَ العنصرِ والنسبة.
- *
- * والمرحلةُ ليست زينة: النسبةُ تقفُ عندَ 100٪ حينَ ينتهي التنزيلُ ويبدأُ ما بعدَه —
- * استخراجُ صوتٍ أو تجميعُ تيّارَين — فيظنُّ المستخدمُ أنّ البرنامجَ تجمّد. ويُقرَأُ
- * من الخرجِ لأنّ yt-dlp لا يُعلنُ مرحلتَه إلّا فيه.
- */
-function readProgress(output, prev) {
-  const next = { ...prev }
-  const lines = output.split('\n')
-
-  for (const line of lines.slice(-14)) {
-    if (line.includes('[ExtractAudio]')) next.phase = 'converting'
-    else if (line.includes('[Merger]')) next.phase = 'merging'
-    else if (line.includes('[VideoConvertor]') || line.includes('[Fixup')) next.phase = 'converting'
-    else if (line.includes('[download]')) next.phase = 'downloading'
-    const item = line.match(/Downloading (?:item|video) (\d+) of (\d+)/)
-    if (item) { next.item = +item[1]; next.itemCount = +item[2] }
-  }
-
-  // wget بنقاطِ «mega»: ‹الحجم›K ........ 45%  1.2M 10s
-  // و aria2c: [#2089b0 12MiB/100MiB(12%) CN:1 DL:1.2MiB ETA:1m2s]
-  // يُقرآنِ قبلَ yt-dlp لأنّ سطورَهما لا تحملُ وسمَ `[download]`.
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 10); i--) {
-    const aria = lines[i].match(/\((\d+)%\)(?:.*?DL:([\d.]+\w+))?(?:.*?ETA:(\w+))?/)
-    if (aria && /^\s*\[#/.test(lines[i])) {
-      return { ...next, phase: 'downloading', percent: +aria[1],
-               speed: aria[2] ? aria[2] + '/s' : next.speed, eta: aria[3] || null }
-    }
-    const wget = lines[i].match(/\.\s+(\d+)%\s+([\d.,]+[KMG]?)[\s=]+([\dhms.]+)\s*$/)
-    if (wget) {
-      return { ...next, phase: 'downloading', percent: +wget[1], speed: wget[2] + 'B/s', eta: wget[3] }
-    }
-  }
-
-  // نسبةُ yt-dlp: من آخرِ سطرِ تنزيلٍ لا من أوّلِه
-  for (let i = lines.length - 1; i >= Math.max(0, lines.length - 10); i--) {
-    const full = lines[i].match(/\[download\]\s+([\d.]+)%.*?at\s+([\d.]+\s*\S+)\s+ETA\s+([\d:]+)/)
-    if (full) {
-      return { ...next, percent: parseFloat(full[1]), speed: full[2].trim(), eta: full[3] }
-    }
-    const simple = lines[i].match(/\[download\]\s+([\d.]+)%/)
-    if (simple) return { ...next, percent: parseFloat(simple[1]) }
-  }
-
-  // نسبةُ ffmpeg من `time=` مقيسةً على المدّة — وهي مرحلةُ تحويلٍ لا تنزيل
-  const dur = output.match(/Duration:\s*(\d+):(\d+):([\d.]+)/)
-  if (dur) {
-    const total = +dur[1] * 3600 + +dur[2] * 60 + parseFloat(dur[3])
-    for (let i = lines.length - 1; i >= 0; i--) {
-      const tm = lines[i].match(/time=(\d+):(\d+):([\d.]+)/)
-      if (!tm) continue
-      const cur = +tm[1] * 3600 + +tm[2] * 60 + parseFloat(tm[3])
-      const sp = lines[i].match(/speed=\s*([\d.]+)x/)
-      let eta = null
-      if (sp && parseFloat(sp[1]) > 0 && total > 0) {
-        const rem = (total - cur) / parseFloat(sp[1])
-        eta = `${String(Math.floor(rem / 60)).padStart(2, '0')}:${String(Math.floor(rem % 60)).padStart(2, '0')}`
-      }
-      return {
-        ...next,
-        phase: next.phase === 'downloading' ? 'converting' : next.phase,
-        percent: total > 0 ? Math.min(99, (cur / total) * 100) : next.percent,
-        speed: sp ? sp[1] + 'x' : next.speed,
-        eta,
-      }
-    }
-  }
-  return next
 }
 
 function App() {
   const { t, i18n } = useTranslation()
   const [currentView, setCurrentView] = useState('menu')
+  const [sidebar, setSidebar] = useState(() => localStorage.getItem('gmd-sidebar') !== 'off')
+  useEffect(() => { localStorage.setItem('gmd-sidebar', sidebar ? 'on' : 'off') }, [sidebar])
+  useEffect(() => {
+    // الموضعُ لا الحرف: لوحةُ المفاتيحِ العربيّةُ تُعطي «لا» مكانَ B
+    const key = e => { if (e.ctrlKey && !e.altKey && !e.shiftKey && e.code === 'KeyB') { e.preventDefault(); setSidebar(v => !v) } }
+    window.addEventListener('keydown', key)
+    return () => window.removeEventListener('keydown', key)
+  }, [])
   /** رابطٌ أُعيدت محاولته من السجلّ؛ الطابع الزمنيّ يجعل كلّ إعادةٍ حدثاً جديداً. */
   const [retryUrl, setRetryUrl] = useState(null)
   /**
@@ -115,13 +59,15 @@ function App() {
   const [sections, setSections] = useState({
     video: { ...EMPTY_SECTION },
     audio: { ...EMPTY_SECTION },
-    files: { url: '', savePath: '', tool: 'wget' },
+    files: { url: '', savePath: '' },
   })
   const patchSection = (kind, p) =>
     setSections(s => ({ ...s, [kind]: { ...s[kind], ...p } }))
 
-  /** المهامُّ الجاريةُ بمفتاحِ قسمِها: فيديو وصوتٌ يعملانِ معاً. */
-  const [jobs, setJobs] = useState({})
+  /** المهامُّ كلُّها من عمليّةِ main — أيُّ عددٍ معاً وفي القسمِ الواحد. */
+  const jobs = useJobs()
+  const live = jobs.filter(isLive)
+  const of = kind => jobs.filter(j => j.kind === kind)
   const [progress, setProgress] = useState(null)
   const [result, setResult] = useState(null)
   const [ytdlpInstalled, setYtdlpInstalled] = useState(true)
@@ -165,7 +111,8 @@ function App() {
       s.defaultPaths?.video, s.defaultPaths?.audio,
       s.lastSaveDirs?.video, s.lastSaveDirs?.audio,
     ].filter(Boolean))]
-    if (roots.length) window.electronAPI.galleryList(roots).catch(() => {})
+    // ومجلَّدا الفيديو والصوتِ الافتراضيّانِ تُضيفُهما main من عندِها
+    window.electronAPI.galleryList(roots).catch(() => {})
   }, [])
 
   // لا يُكتَبُ الصفُّ قبلَ استعادتِه: أوّلُ تمريرةٍ حالتُها فارغةٌ، فكتابتُها
@@ -274,30 +221,23 @@ function App() {
     else setPlaying(false)
   }
 
-  // The IPC listeners are registered exactly once for the lifetime of the app;
-  // each operation swaps the handlers these refs point at. Registering them per
-  // operation (as before) left every previous listener attached, so the Nth
-  // download processed each output line N times and opened N result dialogs.
-  //
-  // والتوزيع بمعرِّف المهمّة لا بمرجعَين مفردَين: كان كلّ استدعاءٍ يكتب فوقهما،
-  // فمهمّةٌ ثانيةٌ تسرق مستمعَ الأولى فيضيع خرجُها ولا يُغلَق صندوقُ تقدُّمها.
-  const handlersRef = useRef(new Map())
-
   // ما بقيَ موسوماً «يجري» من جلسةٍ سابقةٍ محاولةٌ انقطعت: لا مهمّةَ تنجو من
   // إغلاقِ البرنامج
   useEffect(() => { settleOrphans() }, [])
 
+  // كلُّ اشتراكٍ مرّةً واحدةً لعمرِ النافذة، ويُفَكُّ بدالّتِه
+  const actions = useRef({})
   useEffect(() => {
-    const dispatch = which => data => {
-      const entry = data?.jobId ? handlersRef.current.get(data.jobId) : null
-      entry?.[which]?.(data)
-    }
-    window.electronAPI.onCommandOutput(dispatch('onOutput'))
-    window.electronAPI.onCommandDone(dispatch('onDone'))
-    return () => {
-      window.electronAPI.removeAllListeners('command-output')
-      window.electronAPI.removeAllListeners('command-done')
-    }
+    const off = [
+      window.electronAPI.onNavigate(view => setCurrentView(view)),
+      window.electronAPI.onJobRetry(j => actions.current.retry(j)),
+      window.electronAPI.onBrowserAdd(r => actions.current.add(r)),
+    ]
+    // ما أرسلَه المتصفّحُ قبلَ أن تجهزَ الواجهة
+    window.electronAPI.rendererReady().then(list => list.forEach(r => actions.current.add(r)))
+    const s = readSettings()
+    window.electronAPI.migrateDirs(s.defaultPaths || null)
+    return () => off.forEach(f => f())
   }, [])
 
   useEffect(() => {
@@ -354,103 +294,71 @@ function App() {
     }
   }
 
-  // jobs: [{ bin, args, outFile? }] — one entry per process to run in sequence.
+  /** خطواتُ كلِّ مهمّةٍ كما طُلِبت، لتُعادَ كما هي: ما نزلَ منها يُكمَلُ لا يُبدأ. */
+  const requested = useRef(new Map())
+
   /**
-   * [meta] وصفُ المحاولة كما طلبها المستخدم — الرابط ونوعه وخياره وقائمة تشغيله —
-   * يُسجَّل في سجلّ التنزيلات مهما آلت إليه. والعمليّات المحلّيّة (تحويل ملفّ، قصّ،
-   * معلومات) تمرّ بلا meta فلا تُسجَّل: السجلّ للروابط لا لكلّ أمر يُنفَّذ.
-   */
-  /**
-   * [opts.silent] محاولةٌ لها ما بعدَها: لا تُظهِرُ نتيجةً ولا تكتبُ سجلّاً.
+   * يُطلِقُ مهمّةً ويعودُ بنتيجتِها. والشاشةُ لا تنتظرُه: يبدأُ المستخدمُ غيرَها فوراً.
    *
-   * يستعملُها المسلكُ الأوّلُ للاقتصاصِ عندَ التنزيل: إن سقطَ تبعتْه محاولةٌ
-   * ثانيةٌ تُنزّلُ كاملاً ثمّ تقتصّ، فلا يرى المستخدمُ صندوقَ فشلٍ لعملٍ ما زالَ
-   * يجري، ولا يُكتَبُ في السجلِّ سطرُ فشلٍ لمحاولةٍ نجحَ بديلُها.
+   * [jobList] خطواتٌ متتابعة — انظر `electron/runner.js`.
+   * [meta] وصفُ المحاولةِ كما طلبَها المستخدم. وما له رابطٌ يُسجَّلُ في السجلِّ لحظةَ
+   * البدءِ لا عندَ الانتهاء: ما قُتِلَ في منتصفِه كانَ لا يتركُ أثراً إطلاقاً.
    */
-  const handleRunCommand = async (jobList, title, text, savePath, meta, opts = {}) => {
+  const handleRunCommand = async (jobList, title, savePath, meta = {}) => {
     const list = Array.isArray(jobList) ? jobList : [jobList]
-    const kind = meta?.kind || 'local'
-    // المعرِّف يُولَّد هنا لا في العمليّة الرئيسة: الخرج يبدأ بالوصول قبل أن يعود
-    // ردُّ النداء، فبلا معرِّفٍ سابقٍ لا يُعرَف لمن يُنسَب أوّلُ سطر.
+    const kind = meta.kind || 'local'
+    // المعرِّف يُولَّد هنا لا في العمليّة الرئيسة: التقدُّمُ يصلُ قبل أن يعود ردُّ النداء
     const jobId = `${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`
-    const base = {
-      jobId, kind, title, text, savePath, output: '',
-      percent: null, phase: 'downloading', item: 0, itemCount: 0,
-      speed: null, eta: null, jobIndex: 1, jobCount: list.length,
+    const entryId = meta.url ? startHistory(meta) : null
+    requested.current.set(jobId, [jobList, title, savePath, meta])
+    const res = await window.electronAPI.runCommand({
+      jobs: list, title, jobId, kind, savePath, url: meta.url, meta,
+      // لكلِّ تنزيلٍ نافذتُه، والعملُ على ملفّاتِ الجهازِ يُتابَعُ في مكانِه
+      mini: !kind.startsWith('local'),
+    })
+    // مجلَّدُ المرّةِ الواحدةِ لا يصيرُ افتراضيّاً، لكنّ المعرضَ يقرأُ آخرَه
+    if (res.success && savePath && (kind === 'video' || kind === 'audio')) {
+      const s = readSettings()
+      localStorage.setItem('gmd-settings', JSON.stringify({ ...s, lastSaveDirs: { ...s.lastSaveDirs, [kind]: savePath } }))
     }
-
-    // السجلُّ يُفتَحُ لحظةَ البدءِ لا عندَ الانتهاء: ما قُتِلَ في منتصفِه — إغلاقُ
-    // البرنامجِ أو انطفاءُ الجهاز — كانَ لا يترُكُ أثراً إطلاقاً
-    const entryId = (meta && !opts.silent) ? startHistory(meta) : null
-
-    setJobs(prev => ({ ...prev, [kind]: base }))
-    // العمليّاتُ المحلّيّة — تحويلٌ وقصٌّ ومعلومات — تبقى في صندوقها: هي هدفُ
-    // الشاشة نفسها ولا شيء يُنتظَر بعدها، بخلاف تنزيلٍ يطول فيُتابَع من أيّ مكان.
-    if (kind === 'local') setProgress(base)
-
-    const handleOutput = data => {
-      const apply = cur => {
-        if (!cur || cur.jobId !== data.jobId) return cur
-        const output = (cur.output || '') + data.data
-        return {
-          ...readProgress(output, cur),
-          output,
-          jobIndex: data.jobIndex || cur.jobIndex,
-          jobCount: data.jobCount || cur.jobCount,
-        }
-      }
-      setJobs(prev => (prev[kind] ? { ...prev, [kind]: apply(prev[kind]) } : prev))
-      if (kind === 'local') setProgress(apply)
+    if (entryId !== null) {
+      finishHistory(entryId, {
+        ok: !!res.success,
+        error: res.success ? null : String(res.output || '').slice(-4000),
+        savePath: res.success ? res.savePath || savePath : null,
+        title: res.title,
+        cancelled: !!res.cancelled,
+      })
     }
-
-    const handleDone = data => {
-      handlersRef.current.delete(jobId)
-      if (entryId !== null) {
-        finishHistory(entryId, {
-          ok: !!data.success,
-          error: data.success ? null : String(data.output || '').slice(-4000),
-          savePath: data.success ? savePath : null,
-          cancelled: !!data.cancelled,
-        })
-      }
-      setTimeout(() => {
-        setJobs(prev => {
-          if (prev[kind]?.jobId !== data.jobId) return prev
-          const next = { ...prev }
-          delete next[kind]
-          return next
-        })
-        if (kind === 'local') setProgress(null)
-        if (data.cancelled || opts.silent) return
-        setResult({
-          success: data.success,
-          message: data.success ? t('common.success') : t('common.failed'),
-          output: data.output,
-          savePath: data.success ? savePath : null,
-        })
-      }, 500)
-    }
-
-    handlersRef.current.set(jobId, { onOutput: handleOutput, onDone: handleDone })
-
-    // The handlers stay installed after the call returns: 'command-done' is sent
-    // just before the IPC reply, and clearing them here would race that event and
-    // leave the progress dialog open forever. They are dropped when it arrives.
-    try {
-      return await window.electronAPI.runCommand({ jobs: list, title, jobId })
-    } finally {
-      handlersRef.current.delete(jobId)
-    }
+    return res
   }
 
-  /** إلغاءُ مهمّةِ قسمٍ بعينِها؛ ما يجري في غيرِه لا يُمَسّ. */
-  const cancelJob = async kind => {
-    const job = kind === 'local' ? progress : jobs[kind]
-    if (!job) return
-    await window.electronAPI.cancelCommand(job.jobId)
-    if (kind === 'local') setProgress(null)
-    else setJobs(prev => { const n = { ...prev }; delete n[kind]; return n })
+  /** طلبٌ من إضافةِ المتصفّح: يبدأُ فوراً، ولا تُفتَحُ له إلّا نافذتُه المصغَّرة. */
+  const addFromBrowser = async r => {
+    const dirs = await window.electronAPI.listDirs()
+    let folder = null
+    if (r.ask) {
+      const type = r.kind === 'file' ? await window.electronAPI.typeOfFile(nameFromUrl(r.url)) : r.kind
+      folder = await window.electronAPI.selectFolder(dirs[type].path)
+      if (!folder) return
+    }
+    const step = browserStep(r, dirs, folder)
+    await handleRunCommand(step, r.title || nameFromUrl(r.url), step.dest || '', {
+      kind: r.kind === 'file' ? 'files' : r.kind, url: r.url,
+      choice: r.kind === 'audio' ? r.format : r.kind === 'video' ? r.quality : '', container: r.container,
+      title: r.title || '',
+    })
   }
+
+  const retryJob = ({ jobId, url, kind, request }) => {
+    // ما طُلِبَ في تشغيلةٍ سابقةٍ يأتي من main: ذاكرةُ الواجهةِ لا تعبرُ الإغلاق
+    const again = requested.current.get(jobId)
+      || (request?.jobs?.length && [request.jobs, request.title, request.savePath, request.meta || {}])
+    window.electronAPI.jobsClear(jobId)
+    if (again) { requested.current.delete(jobId); handleRunCommand(...again) }
+    else if (url) { handleRetry({ url, kind }); window.electronAPI.showMain() }
+  }
+  actions.current = { add: addFromBrowser, retry: retryJob }
 
   /**
    * إعادة محاولة مدخل من السجلّ: يُملأ الرابط وتُفتح شاشته بنوعه نفسه.
@@ -469,28 +377,31 @@ function App() {
   }
 
   const confirmExit = () => {
-    window.electronAPI.close()
+    setShowExitConfirm(false)
+    window.electronAPI.quit()
   }
 
   const renderView = () => {
     const props = { setCurrentView, handleRunCommand, retryUrl }
     switch (currentView) {
-      case 'menu': return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} />
+      case 'menu': return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} jobs={jobs} />
       case 'video': return <DownloadVideo {...props}
         section={sections.video} patch={p => patchSection('video', p)}
-        job={jobs.video} onCancel={() => cancelJob('video')} />
+        jobs={of('video')} />
       case 'audio': return <DownloadAudio {...props}
         section={sections.audio} patch={p => patchSection('audio', p)}
-        job={jobs.audio} onCancel={() => cancelJob('audio')} />
+        jobs={of('audio')} />
       case 'smart': return <DownloadConvert {...props}
-        job={jobs.convert} onCancel={() => cancelJob('convert')} />
-      case 'convert': return <ConvertLocal {...props} />
+        jobs={of('convert')} />
+      case 'convert': return <ConvertLocal {...props} jobs={of('local-convert')} />
+      case 'shrink': return <Shrink {...props} jobs={of('local-shrink')} />
+      case 'tasks': return <Tasks setCurrentView={setCurrentView} jobs={jobs} />
       case 'extra': return <ExtraOptions {...props}
-        job={jobs.extra} onCancel={() => cancelJob('extra')} />
+        jobs={of('extra')} />
       case 'files': return <Files {...props}
         section={sections.files} patch={p => patchSection('files', p)}
-        job={jobs.files} onCancel={() => cancelJob('files')} />
-      case 'clip': return <ClipMedia {...props} presetFile={clipFile} />
+        jobs={of('files')} />
+      case 'clip': return <ClipMedia {...props} presetFile={clipFile} jobs={of('local-clip')} />
       case 'gallery': return <Gallery setCurrentView={setCurrentView}
         onPlay={startQueue}
         onClip={path => { setClipFile({ path, at: Date.now() }); setCurrentView('clip') }} />
@@ -498,7 +409,7 @@ function App() {
       case 'info': return <MediaInfo {...props} />
       case 'history': return <History setCurrentView={setCurrentView} onRetry={handleRetry} />
       case 'settings': return <Settings {...props} setYtdlpInstalled={setYtdlpInstalled} setFfmpegInstalled={setFfmpegInstalled} />
-      default: return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} />
+      default: return <MainMenu setCurrentView={setCurrentView} onExit={handleExit} jobs={jobs} />
     }
   }
 
@@ -506,7 +417,7 @@ function App() {
     <div className="h-screen w-screen bg-dark-950 flex flex-col overflow-hidden select-none">
       <Header 
         title={appVersion ? `${t('app.title')} v${appVersion}` : t('app.title')}
-        
+        sidebar={sidebar} onSidebar={() => setSidebar(v => !v)}
         onBack={currentView !== 'menu' ? () => setCurrentView('menu') : null}
       />
 
@@ -565,7 +476,9 @@ function App() {
       )}
 
       {/* Main Content */}
-      <main className="flex-1 relative overflow-hidden">
+      <div className="flex-1 min-h-0 flex">
+      {sidebar && <Sidebar view={currentView} onSelect={setCurrentView} running={live.length} playerOpen={!!currentTrack && currentView !== 'player'} />}
+      <main className="flex-1 min-w-0 relative overflow-hidden">
         <AnimatePresence mode="wait">
           <motion.div
             key={currentView}
@@ -581,6 +494,7 @@ function App() {
           </motion.div>
         </AnimatePresence>
       </main>
+      </div>
 
       {/* المشغّلُ الصوتيُّ: عنصرٌ واحدٌ لا يُفكَّكُ مع الشاشات */}
       <audio
@@ -599,44 +513,30 @@ function App() {
       {/* Modals */}
       <AnimatePresence>
         {progress && (
-          <ProgressModal
-            title={progress.title}
-            text={progress.text}
-            output={progress.output}
-            jobIndex={progress.jobIndex}
-            jobCount={progress.jobCount}
-            percent={progress.percent}
-            speed={progress.speed}
-            eta={progress.eta}
-            onCancel={() => cancelJob('local')}
+          <ProgressModal title={progress.title} text={progress.text} percent={null} output=""
           />
         )}
       </AnimatePresence>
 
-      {/* ما يجري الآن، من أيِّ شاشةٍ كان: المستخدم قد يبدأ تنزيلاً ثمّ ينظر في
-          شاشةٍ أخرى، وكان الغشاء يمنعه من ذلك أصلاً */}
+      {/* ما يجري الآن، من أيِّ شاشةٍ كان */}
       <AnimatePresence>
-        {Object.keys(jobs).filter(k => k !== 'local').length > 0 && (
-          <motion.div
+        {live.length > 0 && currentView !== 'tasks' && (
+          <motion.button
             initial={{ y: 40, opacity: 0 }} animate={{ y: 0, opacity: 1 }} exit={{ y: 40, opacity: 0 }}
-            className="fixed bottom-0 inset-x-0 z-30 border-t border-dark-700/60 bg-dark-900/95 backdrop-blur px-4 py-2 flex flex-wrap items-center gap-3"
+            onClick={() => setCurrentView('tasks')} title={t('job.showAll')}
+            className="w-full border-t border-dark-700 bg-dark-900 hover:bg-dark-800 px-4 py-2 flex items-center gap-3 overflow-hidden text-sm"
           >
-            {Object.entries(jobs).filter(([k]) => k !== 'local').map(([kind, job]) => (
-              // مفتاحُ المهمّةِ نوعُها في السجلّ، و«تنزيلٌ وتحويل» شاشتُه `smart`
-              <button key={kind} onClick={() => setCurrentView(kind === 'convert' ? 'smart' : kind)}
-                className="flex items-center gap-2 text-sm rounded-lg px-3 py-1.5 bg-dark-800/70 hover:bg-dark-700/70 transition-colors">
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-gmd-400" />
-                <span className="font-medium">{job.title}</span>
-                <span className="text-dark-400">{t(`phase.${job.phase || 'downloading'}`)}</span>
-                {job.phase === 'downloading' && job.percent != null && (
-                  <span dir="ltr" className="font-mono text-gmd-300">{Math.round(job.percent)}%</span>
-                )}
-                {job.itemCount > 1 && job.item > 0 && (
-                  <span dir="ltr" className="font-mono text-xs text-dark-400">{job.item}/{job.itemCount}</span>
-                )}
-              </button>
+            <Loader2 className="w-4 h-4 animate-spin text-gmd-300 flex-shrink-0" />
+            <span className="font-medium flex-shrink-0">{t('menu.tasks')} <span dir="ltr">({live.length})</span></span>
+            {live.slice(0, 3).map(j => (
+              <span key={j.jobId} className="flex items-center gap-2 min-w-0 rounded-lg bg-dark-800 px-3 py-1">
+                <span dir="auto" className="truncate max-w-[12rem]">{j.title || t(`phase.${j.phase}`)}</span>
+                {j.percent !== null
+                  ? <span dir="ltr" className="font-mono text-gmd-100">{percentText(j.percent)}</span>
+                  : <span className="text-dark-300 whitespace-nowrap">{t(`phase.${j.phase}`)}</span>}
+              </span>
             ))}
-          </motion.div>
+          </motion.button>
         )}
       </AnimatePresence>
 

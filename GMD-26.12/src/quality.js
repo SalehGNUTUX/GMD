@@ -27,11 +27,16 @@ export const qualities = [
 ]
 
 /**
- * حاويةُ الفيديو الناتجة — إعادةُ تغليفٍ لا إعادةُ ترميز.
+ * حاويةُ الفيديو الناتجة.
  *
- * `--merge-output-format` ينقلُ التيّارَين كما هما إلى حاويةٍ أخرى في ثوانٍ، بينما
- * إعادةُ الترميزِ دقائقُ وخسارةٌ في الجودة. ولذلك تُفضَّلُ الصيغةُ في **الاختيارِ**
- * أيضاً (`ext:` في ترتيبِ yt-dlp) فيُنتقى تيّارٌ لا يحتاجُ تغليفاً من أصلِه.
+ * **MP4 حاويةٌ لا ترميز.** كانَ يُطلَبُ `ext:mp4` فيُعطي يوتيوب AV1 بستّينَ إطاراً في
+ * غلافِ MP4: يعملُ على الحاسوبِ ويرفضُه كلُّ تلفازٍ لا يفكُّ AV1. فيُطلَبُ الترميزُ نفسُه —
+ * H.264 ثمّ AAC — وهو ما تقبلُه الأجهزةُ كلُّها، ثمّ تفحصُ عمليّةُ main ما نزلَ فعلاً
+ * (`electron/media.js`) فتُعيدُ ترميزَ ما خالفَ وحدَه. وسقفُه 1080: ما فوقَه لا
+ * يُتيحُه يوتيوب بـH.264 ولا تفكُّه تلك الأجهزة.
+ *
+ * و`webm` لا تقبلُ AAC ولا H.264: فيُطلَبُ لها Opus، وما لا يدخلُها يُدمَجُ في mkv ثمّ
+ * تُحوِّلُه main — وكانَ `ext:webm` يختارُ صوتَ m4a فيفشلُ الدمجُ بعدَ اكتمالِ التنزيل.
  *
  * و`best` لا يفرضُ شيئاً: يأخذُ ما يُعطيه الموقعُ كما هو. و`mkv` تقبلُ كلَّ ترميزٍ
  * فلا تحتاجُ تفضيلاً في الاختيار.
@@ -39,8 +44,8 @@ export const qualities = [
  * ونسخةُ الهاتفِ تحملُ هذه الأربعةَ نفسَها في `Downloader.VideoFormat`.
  */
 export const containers = [
-  { id: 'mp4',  label: 'video.containerMp4',  ext: 'mp4',  sort: 'ext:mp4'  },
-  { id: 'webm', label: 'video.containerWebm', ext: 'webm', sort: 'ext:webm' },
+  { id: 'mp4',  label: 'video.containerMp4',  ext: 'mp4',  sort: 'vcodec:h264,fps:30,acodec:aac' },
+  { id: 'webm', label: 'video.containerWebm', ext: 'webm', sort: 'vext:webm,acodec:opus', merge: 'webm/mkv' },
   { id: 'mkv',  label: 'video.containerMkv',  ext: 'mkv',  sort: null       },
   { id: 'best', label: 'video.containerBest', ext: null,   sort: null       },
 ]
@@ -57,9 +62,9 @@ export const containers = [
 export function videoFormatArgs(id, containerId = 'best') {
   const q = qualities.find(x => x.id === id) || qualities[qualities.length - 1]
   const c = containers.find(x => x.id === containerId) || containers[containers.length - 1]
-  const sort = [q.sort, c.sort].filter(Boolean).join(',')
+  const sort = [q.sort || (c.id === 'mp4' ? 'res:1080' : null), c.sort].filter(Boolean).join(',')
   const args = ['-f', q.format]
   if (sort) args.push('-S', sort)
-  if (c.ext) args.push('--merge-output-format', c.ext)
+  if (c.ext) args.push('--merge-output-format', c.merge || c.ext)
   return args
 }
