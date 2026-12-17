@@ -5,7 +5,7 @@ const path = require('path')
 const DEFAULTS = {
   segments: 8, parallel: 3,
   mini: true, raiseOnDone: true, closeToTray: true, autostart: false,
-  browserWatch: true, browserIgnore: [], trayHint: false,
+  browserWatch: true, browserIgnore: [], trayHint: false, autoTools: true,
 }
 const clamp = (v, min, max, def) => (Number.isFinite(+v) ? Math.max(min, Math.min(max, Math.round(+v))) : def)
 

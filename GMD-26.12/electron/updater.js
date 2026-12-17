@@ -13,6 +13,7 @@ const fs = require('fs')
 const path = require('path')
 const os = require('os')
 const { execFile } = require('child_process')
+const { elevate, startAfterExit } = require('./elevate')
 
 const REPO = 'SalehGNUTUX/GMD'
 const API_HOST = 'api.github.com'
@@ -388,25 +389,38 @@ function cancelDownload() {
 }
 
 // ── install ──────────────────────────────────────────────────────────────────
-function pkexec(bin, args) {
-  return new Promise(resolve => {
-    execFile('pkexec', [bin, ...args], { timeout: 600000 }, (err, stdout, stderr) => {
-      if (!err) { resolve({ ok: true }); return }
-      // 126: أغلقَ المستخدمُ نافذةَ كلمةِ السرّ، 127: تعذّرَ التفويض — فلا يُعادُ السؤالُ
-      // بأداةٍ أخرى كأنّه لم يُجِب
-      const dismissed = err.code === 126 || err.code === 127
-      resolve({ ok: false, dismissed, error: String(stderr || err.message), cmd: `sudo ${bin} ${args.join(' ')}` })
-    })
-  })
-}
-
 /** مسارٌ داخلَ مجلَّدِ التحديثاتِ لا غير: هذا ما يُثبَّتُ بصلاحيّةِ الجذر. */
 function inCache(file) {
   const target = path.resolve(String(file || ''))
   return path.dirname(target) === CACHE_DIR ? target : null
 }
 
+/**
+ * يمحو الحزمَ التي لم يعُد لها نفع: ما ثُبِّتَ، وما هو أقدمُ من النسخةِ العاملةِ أو مثلُها.
+ * كانت تبقى كلُّها، وكلٌّ منها فوقَ مئةِ ميغابايت.
+ */
+function sweepCache(version = app.getVersion(), dir = CACHE_DIR) {
+  let gone = 0
+  const than = parseVersion(version)
+  let names = []
+  try { names = fs.readdirSync(dir) } catch (e) { return 0 }
+  for (const name of names) {
+    // الاسمُ `GMD-26.12.2-amd64.deb`: تُنزَعُ المعماريّةُ وإلّا قُرِئَت لاحقةَ نسخةٍ تجريبيّة
+    const v = parseVersion(name.replace(/\.part$/, '').replace(/[-.](amd64|x86_64|x64|arm64|aarch64)\.(deb|rpm|AppImage)$/i, ''))
+    if (!v || !than || compareVersion(v, than) > 0) continue
+    try { fs.unlinkSync(path.join(dir, name)); gone++ } catch (e) {}
+  }
+  return gone
+}
+
 async function install(requested) {
+  const r = await installPackage(requested)
+  // الصيغتانِ تنسخانِ الحزمةَ إلى مكانِها، فالمنزَّلةُ لا حاجةَ إليها بعدَ النجاح
+  if (r.ok) try { fs.unlinkSync(inCache(requested)) } catch (e) {}
+  return r
+}
+
+async function installPackage(requested) {
   const file = inCache(requested)
   if (!file || !fs.existsSync(file)) return { ok: false, error: 'file-missing' }
   const channel = await detectChannel()
@@ -431,8 +445,8 @@ async function install(requested) {
   }
 
   if (channel.kind === 'deb') {
-    let r = await pkexec('apt-get', ['install', '-y', '--allow-downgrades', file])
-    if (!r.ok && !r.dismissed) r = await pkexec('dpkg', ['-i', file])
+    let r = await elevate('apt-get', ['install', '-y', '--allow-downgrades', file])
+    if (!r.ok && !r.dismissed) r = await elevate('dpkg', ['-i', file])
     return r.ok ? { ok: true, restart: true } : { ...r, file, manual: true }
   }
 
@@ -440,7 +454,7 @@ async function install(requested) {
     for (const [bin, args] of [['dnf', ['install', '-y', file]],
                                ['zypper', ['--non-interactive', 'install', '--allow-unsigned-rpm', file]],
                                ['rpm', ['-U', '--force', file]]]) {
-      const r = await pkexec(bin, args)
+      const r = await elevate(bin, args)
       if (r.ok) return { ok: true, restart: true }
       if (r.dismissed) return { ...r, file, manual: true }
     }
@@ -451,14 +465,13 @@ async function install(requested) {
 }
 
 function restart() {
-  const target = process.env.APPIMAGE
-  if (target) app.relaunch({ execPath: target })
-  else app.relaunch()
+  // لا `app.relaunch()`: انظر `elevate.js`. ومن أعادَ التشغيلَ يريدُ أن يرى النافذة
+  startAfterExit(process.env.APPIMAGE || process.execPath, process.argv.slice(1).filter(a => a !== '--hidden'))
   app.exit(0)
 }
 
 module.exports = {
-  check, download, cancelDownload, install, restart,
+  check, download, cancelDownload, install, restart, sweepCache,
   detectChannel,
   revealFile: f => { const p = inCache(f); if (p) shell.showItemInFolder(p); return !!p },
   CACHE_DIR,

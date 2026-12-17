@@ -1,0 +1,45 @@
+{
+  "manifest_version": 3,
+  "name": "__MSG_extName__",
+  "description": "__MSG_extDesc__",
+  "version": "26.12.2.1",
+  "default_locale": "ar",
+  "homepage_url": "https://salehgnutux.github.io/GMD/",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAs+N/WHrw3tOIFIPEnZD8oUmQGw9YGoEzyjfF/DLT/O9CaGf2BlZoeoOwobz6JKv0NzQMtq4ZjWdzQtvmiQIncRT0gdv1ROe19Z49SefG0BK8OfvlZQRTMQ9Zgkej+jrAA8NxIxWl3mn5ARxa8sDgJhbQ3oaVzZkG7h1h/tYfxFHyeKiN2vePhC12+ymBp1shhMXxVwtItDCK0WQqEnzvHt+5YLQMzMqv4Gg6sCxV/n5wd+Y9qbW0O9Cmxw6qUauRo92Cm3GD9WR8Emb7uIG/+tB7rFMfuQPJIrrKlmZuSQYKUmhtMG6mL4kbAMd7j1oJk3VTlWaBhXjFRsHREHXvMQIDAQAB",
+  "minimum_chrome_version": "116",
+  "permissions": [
+    "webRequest",
+    "webNavigation",
+    "tabs",
+    "storage",
+    "cookies",
+    "contextMenus",
+    "downloads",
+    "notifications",
+    "alarms",
+    "scripting"
+  ],
+  "host_permissions": [
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "service_worker": "background.js"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "GMD",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  }
+}

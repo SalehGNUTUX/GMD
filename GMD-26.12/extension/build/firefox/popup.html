@@ -1,0 +1,17 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><link rel="stylesheet" href="popup.css"></head>
+<body>
+  <header><img src="icons/32.png" alt=""><b>GMD</b><span id="state"></span><button id="open" data-t="openApp"></button></header>
+  <div id="offline" hidden><p data-t="offline"></p><button id="launch" class="main" data-t="launch"></button></div>
+  <nav><button data-tab="media" class="on"><span data-t="tabMedia"></span> <i id="nMedia"></i></button><button data-tab="links"><span data-t="tabLinks"></span> <i id="nLinks"></i></button></nav>
+  <main id="media"></main>
+  <main id="links" hidden>
+    <div class="row"><select id="type"></select><input id="find" type="search"><label><input type="checkbox" id="all"> <span data-t="all"></span></label></div>
+    <div id="linkList"></div>
+    <button id="getLinks" class="main" disabled></button>
+  </main>
+  <footer><label data-tip="captureTip"><input type="checkbox" id="capture"> <span data-t="capture"></span></label></footer>
+  <script src="kinds.js"></script><script src="popup.js"></script>
+</body>
+</html>

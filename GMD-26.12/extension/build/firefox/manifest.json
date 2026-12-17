@@ -1,0 +1,55 @@
+{
+  "manifest_version": 2,
+  "name": "__MSG_extName__",
+  "description": "__MSG_extDesc__",
+  "version": "26.12.2.1",
+  "default_locale": "ar",
+  "homepage_url": "https://salehgnutux.github.io/GMD/",
+  "icons": {
+    "16": "icons/16.png",
+    "32": "icons/32.png",
+    "48": "icons/48.png",
+    "128": "icons/128.png"
+  },
+  "permissions": [
+    "webRequest",
+    "webNavigation",
+    "tabs",
+    "storage",
+    "cookies",
+    "contextMenus",
+    "downloads",
+    "notifications",
+    "alarms",
+    "http://*/*",
+    "https://*/*"
+  ],
+  "background": {
+    "scripts": [
+      "background.js"
+    ],
+    "persistent": true
+  },
+  "browser_action": {
+    "default_popup": "popup.html",
+    "default_title": "GMD",
+    "default_icon": {
+      "16": "icons/16.png",
+      "32": "icons/32.png",
+      "48": "icons/48.png",
+      "128": "icons/128.png"
+    }
+  },
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "gmd@gnutux.org",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": {
+        "required": [
+          "browsingActivity",
+          "authenticationInfo"
+        ]
+      }
+    }
+  }
+}

@@ -6,6 +6,9 @@ import BrowserSetup from './components/BrowserSetup'
 import './index.css'
 import i18n from './i18n'
 import { readSettings } from './settings'
+import { startTheme } from './theme'
+
+startTheme()
 
 // الصفحةُ نفسُها لثلاثِ نوافذ: الكبيرة، ونافذةِ تنزيلٍ بعينِه، ونافذةِ تثبيتِ الإضافة
 const query = new URLSearchParams(window.location.search)

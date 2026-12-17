@@ -1,8 +1,8 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Activity, XCircle, Trash2, Loader2, CheckCircle, PauseCircle, Layers, Film, Music, FileText, Archive, Image, Package, File } from 'lucide-react'
-import { JobList } from './JobCard'
-import { countJobs, groupOf } from '../hooks'
+import { Activity, XCircle, Trash2, Loader2, CheckCircle, PauseCircle, Layers, Film, Music, FileText, Archive, Image, Package, File, ListChecks, Check, X } from 'lucide-react'
+import JobCard from './JobCard'
+import { countJobs, groupOf, isLive } from '../hooks'
 import { CATEGORIES, typeOfJob } from '../fileKinds'
 
 const GROUPS = [
@@ -19,12 +19,18 @@ export default function Tasks({ jobs: everything, setCurrentView }) {
   const { t } = useTranslation()
   const [only, setOnly] = useState('all')
   const [type, setType] = useState('all')
+  /** المختارُ للحذف، و`null` خارجَ وضعِ التحديد. والجاري لا يُحذَفُ بل يُلغى. */
+  const [picked, setPicked] = useState(null)
   // التصفيتانِ معاً، وعددُ كلِّ زرٍّ ما سيظهرُ إن نُقِر: أنواعُ الحالةِ المختارة، وحالاتُ النوعِ المختار
   const jobs = everything.filter(j => type === 'all' || typeOfJob(j) === type)
   const n = { all: jobs.length, ...countJobs(jobs) }
   const total = countJobs(everything)
   const typed = everything.filter(j => only === 'all' || groupOf(j) === only)
   const shown = GROUPS.filter(g => g.id !== 'all' && n[g.id] > 0 && (only === 'all' || only === g.id))
+  const visible = shown.flatMap(g => jobs.filter(j => groupOf(j) === g.id && !isLive(j))).map(j => j.jobId)
+  const chosen = picked ? visible.filter(id => picked.has(id)) : []
+  const pick = id => setPicked(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
+  const removeChosen = () => { chosen.forEach(id => window.electronAPI.jobsClear(id)); setPicked(null) }
   return (
     <div className="space-y-6 pb-16">
       <div className="flex flex-wrap items-center gap-3">
@@ -33,8 +39,17 @@ export default function Tasks({ jobs: everything, setCurrentView }) {
         </div>
         <h2 className="text-2xl font-bold flex-1">{t('menu.tasks')}</h2>
         {total.running > 1 && <button onClick={() => window.electronAPI.cancelCommand()} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><XCircle className="w-4 h-4" />{t('job.stopAll')}</button>}
-        {total.done + total.stopped > 0 && <button onClick={() => window.electronAPI.jobsClear()} title={t('job.clearTip')} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><Trash2 className="w-4 h-4" />{t('job.clear')}</button>}
+        {total.done + total.stopped > 0 && !picked && <button onClick={() => setPicked(new Set())} data-select className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><ListChecks className="w-4 h-4" />{t('job.select')}</button>}
+        {total.done + total.stopped > 0 && !picked && <button onClick={() => window.electronAPI.jobsClear()} title={t('job.clearTip')} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><Trash2 className="w-4 h-4" />{t('job.clear')}</button>}
       </div>
+      {picked && (
+        <div className="glass-panel sticky top-0 z-20 p-3 flex flex-wrap items-center gap-2 !bg-dark-900">
+          <span className="flex-1 text-sm">{t('job.selected', { n: chosen.length })}</span>
+          <button onClick={() => setPicked(new Set(chosen.length === visible.length ? [] : visible))} className="btn-secondary py-1.5 px-3 text-sm">{t(chosen.length === visible.length && visible.length ? 'job.selectNone' : 'job.selectAll')}</button>
+          <button onClick={removeChosen} disabled={!chosen.length} title={t('job.clearTip')} data-remove className="btn-primary py-1.5 px-3 text-sm flex items-center gap-2"><Trash2 className="w-4 h-4" />{t('job.removeChosen')}</button>
+          <button onClick={() => setPicked(null)} aria-label={t('common.cancel')} title={t('common.cancel')} className="p-2 rounded-lg text-dark-300 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
+        </div>
+      )}
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
         {GROUPS.map(({ id, icon: Icon }) => (
           <button key={id} onClick={() => setOnly(id)} aria-pressed={only === id} data-group={id}
@@ -67,7 +82,16 @@ export default function Tasks({ jobs: everything, setCurrentView }) {
       {shown.map(g => (
         <section key={g.id} className="space-y-3">
           <h3 className="text-sm text-dark-300">{t(`job.${g.id}`)}</h3>
-          <JobList full jobs={jobs.filter(j => groupOf(j) === g.id)} />
+          {jobs.filter(j => groupOf(j) === g.id).map(j => picked && !isLive(j) ? (
+            <div key={j.jobId} role="checkbox" aria-checked={picked.has(j.jobId)} tabIndex={0} onClick={() => pick(j.jobId)}
+              onKeyDown={e => { if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); pick(j.jobId) } }}
+              className={`relative cursor-pointer rounded-2xl ring-2 transition-shadow ${picked.has(j.jobId) ? 'ring-gmd-400' : 'ring-transparent'}`}>
+              <div className="pointer-events-none"><JobCard job={j} /></div>
+              <span className={`absolute top-3 end-3 w-6 h-6 rounded-md border-2 flex items-center justify-center ${picked.has(j.jobId) ? 'bg-gmd-500 border-gmd-400' : 'bg-dark-900 border-dark-500'}`}>
+                {picked.has(j.jobId) && <Check className="w-4 h-4 text-white" />}
+              </span>
+            </div>
+          ) : <JobCard key={j.jobId} job={j} full />)}
         </section>
       ))}
     </div>

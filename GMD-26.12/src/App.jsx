@@ -22,6 +22,7 @@ import Shrink from './components/Shrink'
 import ProgressModal from './components/ProgressModal'
 import ResultModal from './components/ResultModal'
 import { AlertTriangle, ArrowUpCircle, X, Loader2 } from 'lucide-react'
+import UpdateDialog from './components/UpdateDialog'
 import { readUpdatePrefs } from './components/UpdateManager'
 import { finishHistory, settleOrphans, startHistory } from './history'
 import { clearPosition, loadQueue, loadVolume, mediaUrl, positionOf, savePosition, saveQueue, saveVolume } from './library'
@@ -29,6 +30,8 @@ import { readSettings } from './settings'
 import { isLive, useJobs } from './hooks'
 import { browserStep, nameFromUrl } from './requests'
 import { percentText } from './format'
+
+const CHECK_EVERY = 6 * 60 * 60 * 1000
 
 /** حالةُ قسمٍ فارغة. الحقولُ كلُّها هنا كي لا يُنسى واحدٌ عندَ التصفير. */
 const EMPTY_SECTION = {
@@ -75,6 +78,7 @@ function App() {
   const [showExitConfirm, setShowExitConfirm] = useState(false)
   const [appVersion, setAppVersion] = useState('')
   const [updateInfo, setUpdateInfo] = useState(null)
+  const [updateAsk, setUpdateAsk] = useState(false)
   /** ملفٌّ يُفتَحُ في شاشةِ الاقتصاصِ من المعرض؛ الطابعُ الزمنيُّ يجعلُ كلَّ طلبٍ حدثاً. */
   const [clipFile, setClipFile] = useState(null)
 
@@ -252,22 +256,33 @@ function App() {
     window.electronAPI.getAppVersion().then(v => setAppVersion(v))
   }, [])
 
-  // Quiet check on launch. Throttled to once every six hours so a user who opens
-  // GMD repeatedly does not burn through GitHub's unauthenticated rate limit.
+  // فحصٌ صامتٌ عندَ كلِّ فتحٍ ثمّ كلَّ ستِّ ساعات: البرنامجُ يبقى أيّاماً في الشريط. وإن وُجِدَ
+  // جديدٌ ظهرت رسالتُه، ومن قالَ «لاحقاً» لا يُسأَلُ عن النسخةِ نفسِها قبلَ يوم
   useEffect(() => {
-    const { autoCheck, allowPrerelease, lastCheck } = readUpdatePrefs()
-    if (!autoCheck) return
-    if (Date.now() - lastCheck < 6 * 60 * 60 * 1000) return
-    const timer = setTimeout(async () => {
-      // فحصٌ صامت: شبكةٌ مقطوعةٌ أو خطأٌ في main لا يُرمى رفضاً بلا معالِج
+    let last = 0
+    const look = async () => {
+      const { autoCheck, allowPrerelease } = readUpdatePrefs()
+      if (!autoCheck || Date.now() - last < CHECK_EVERY) return
+      last = Date.now()
       const res = await window.electronAPI.updateCheck({ allowPrerelease }).catch(() => null)
-      if (!res) return
+      if (!res?.ok) { last = Date.now() - CHECK_EVERY + 30 * 60 * 1000; return }   // بلا شبكة: بعدَ نصفِ ساعة
       const s = readSettings()
       localStorage.setItem('gmd-settings', JSON.stringify({ ...s, lastUpdateCheck: Date.now() }))
-      if (res.ok && res.updateAvailable) setUpdateInfo(res)
-    }, 3000)   // let the window settle first
-    return () => clearTimeout(timer)
+      if (!res.updateAvailable) return
+      setUpdateInfo(res)
+      const put = s.updateLater
+      if (put?.version === res.version && Date.now() - put.at < 24 * 60 * 60 * 1000) return
+      setUpdateAsk(true)
+      window.electronAPI.updateAnnounce(res.version)
+    }
+    const first = setTimeout(look, 3000)   // let the window settle first
+    const timer = setInterval(look, 10 * 60 * 1000)
+    return () => { clearTimeout(first); clearInterval(timer) }
   }, [])
+  const updateLater = () => {
+    localStorage.setItem('gmd-settings', JSON.stringify({ ...readSettings(), updateLater: { version: updateInfo.version, at: Date.now() } }))
+    setUpdateAsk(false)
+  }
 
   // Apply saved font on mount
   useEffect(() => {
@@ -423,7 +438,7 @@ function App() {
 
       {/* A new release is out */}
       <AnimatePresence>
-        {updateInfo && currentView !== 'settings' && (
+        {updateInfo && !updateAsk && currentView !== 'settings' && (
           <motion.div
             initial={{ height: 0, opacity: 0 }}
             animate={{ height: 'auto', opacity: 1 }}
@@ -435,7 +450,7 @@ function App() {
               <span className="flex-1 text-sm text-emerald-100">
                 {t('update.bannerTitle', { version: updateInfo.version })}
               </span>
-              <button onClick={() => setCurrentView('settings')}
+              <button onClick={() => setUpdateAsk(true)}
                 className="btn-primary text-sm py-1.5 px-3 flex-shrink-0">
                 {t('update.bannerAction')}
               </button>
@@ -447,6 +462,10 @@ function App() {
             </div>
           </motion.div>
         )}
+      </AnimatePresence>
+
+      <AnimatePresence>
+        {updateAsk && updateInfo && <UpdateDialog info={updateInfo} onLater={updateLater} />}
       </AnimatePresence>
 
       {/* Dependency Warnings */}

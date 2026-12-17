@@ -1,0 +1,22 @@
+:root { color-scheme: dark; --bg:#121212; --card:#1e1e1e; --line:#363636; --dim:#a3a3a3; --red:#a82828; --red2:#d64040; }
+* { box-sizing: border-box; }
+body { margin:0; width:400px; background:var(--bg); color:#f5f5f5; font:13px/1.6 "Noto Sans Arabic", "Noto Sans", system-ui, sans-serif; }
+header { display:flex; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line); }
+header img { width:24px; height:24px; border-radius:5px; }
+#state { font-size:11px; color:var(--dim); flex:1; } #state.on { color:#34d399; }
+button, select, input[type=search] { font:inherit; color:inherit; background:#2a2a2a; border:1px solid var(--line); border-radius:8px; padding:4px 10px; }
+button { cursor:pointer; } button:hover { border-color:#666; } button:disabled { opacity:.45; cursor:default; }
+button:focus-visible, select:focus-visible, input:focus-visible { outline:2px solid var(--red2); outline-offset:1px; }
+.main { background:var(--red); border-color:var(--red2); font-weight:600; width:100%; padding:7px; }
+nav { display:flex; gap:6px; padding:10px 12px 0; } nav button { flex:1; } nav .on { border-color:var(--red2); background:#2d0a0a; } nav i { font-style:normal; color:var(--dim); }
+main { padding:10px 12px; max-height:400px; overflow-y:auto; display:grid; gap:8px; } [hidden] { display:none !important; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:10px; display:grid; gap:8px; }
+.name { font-weight:600; overflow-wrap:anywhere; } .meta { color:var(--dim); font-size:11px; display:flex; gap:8px; flex-wrap:wrap; }
+.row { display:flex; gap:6px; align-items:center; flex-wrap:wrap; } .row select, .row input[type=search] { flex:1; min-width:90px; }
+.seg { display:flex; gap:4px; } .seg button { flex:1; } .seg .on { border-color:var(--red2); background:#2d0a0a; }
+.link { display:flex; gap:8px; align-items:flex-start; padding:4px 0; border-bottom:1px solid #222; } .link span { flex:1; overflow-wrap:anywhere; } .link b { font-size:10px; color:#e86666; direction:ltr; }
+#offline { margin:10px 12px 0; padding:10px; border:1px solid #7a5b1c; border-radius:10px; background:#241a07; } #offline p { margin:0 0 8px; }
+footer { padding:8px 12px 12px; border-top:1px solid var(--line); color:var(--dim); } .empty { color:var(--dim); text-align:center; padding:14px 0; margin:0; }
+/* «590 KB · host» في سياقٍ عربيٍّ ينقلبُ رقمُه بلا هذا */
+.meta { unicode-bidi: plaintext; text-align: left; }
+[dir=rtl] .meta { text-align: right; }

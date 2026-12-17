@@ -6,6 +6,8 @@ const { spawn, execFile } = require('child_process')
 const fs = require('fs')
 const os = require('os')
 const updater = require('./updater')
+const { elevate } = require('./elevate')
+const { createTools } = require('./tools')
 const { createRunner } = require('./runner')
 const { createDirs, typeOf, TYPES } = require('./dirs')
 const { createPrefs } = require('./prefs')
@@ -84,11 +86,27 @@ const runner = createRunner({
     if (was !== data.status) {
       lastStatus.set(data.jobId, data.status)
       tray.update(runner.active())
-      if (['done', 'failed', 'cancelled'].includes(data.status)) { lastStatus.delete(data.jobId); if (was) jobEnded(data) }
+      if (['done', 'failed', 'cancelled'].includes(data.status)) { setImmediate(() => tools.apply()); lastStatus.delete(data.jobId); if (was) jobEnded(data) }
     }
   },
 })
 const lastStatus = new Map()
+
+/** أسئلةُ yt-dlp القصيرةُ خارجَ المهامّ: معلوماتُ رابطٍ أو قائمتُه. */
+let asking = 0
+function askYtdlp(args, opts, done) {
+  asking++
+  execFile(YTDLP, args, opts, (error, stdout) => {
+    asking--
+    try { done(error, stdout) } finally { tools.apply() }
+  })
+}
+
+const tools = createTools({
+  file: YTDLP, log: m => log(m),
+  busy: () => asking > 0 || runner.active().length > 0,
+  onUpdated: version => broadcast('tool-updated', { tool: 'yt-dlp', version }),
+})
 
 /** نافذةُ المهمّةِ ترتفعُ عندَ اكتمالِها، ومن أغلقَها يأتيه إشعار. */
 function jobEnded(job) {
@@ -381,7 +399,11 @@ async function start() {
   setInterval(async () => { trayVisible = await trayHost(); tray.update(runner.active()) }, 60000)
   try { installExtensionFiles() } catch (e) { log(`extension files: ${e.message}`) }
   await bridge.start()
-  if (!process.env.GMD_USER_DATA) { browsers.refresh(); browsers.start() }
+  if (!process.env.GMD_USER_DATA) {
+    browsers.refresh(); browsers.start()
+    tools.start(() => prefs.read().autoTools)
+    updater.sweepCache()
+  }
 }
 
 // ── المتصفّحات ───────────────────────────────────────────────────────────────
@@ -630,19 +652,9 @@ ipcMain.handle('install-tool', async (event, { tool, pm }) => {
   if (!recipe) return { success: false, error: 'unsupported', cmd: `sudo ${pm} install ${pkgName}` }
   const installCmd = [recipe[0], ...recipe[1]].join(' ')
 
-  return new Promise(resolve => {
-    const child = spawn('pkexec', [recipe[0], ...recipe[1]], { stdio: ['ignore', 'pipe', 'pipe'] })
-    let out = ''
-    child.stdout?.on('data', d => { out += d.toString() })
-    child.stderr?.on('data', d => { out += d.toString() })
-    child.on('close', code => {
-      if (code === 0) resolve({ success: true })
-      else resolve({ success: false, error: out, cmd: `sudo ${installCmd}` })
-    })
-    child.on('error', () => {
-      resolve({ success: false, error: 'pkexec not found', cmd: `sudo ${installCmd}` })
-    })
-  })
+  const r = await elevate(recipe[0], recipe[1])
+  log(`install ${tool}: ${r.ok ? 'ok' : `${r.reason} (${r.code}) ${r.error}`}`)
+  return r.ok ? { success: true } : { success: false, error: r.error, cmd: `sudo ${installCmd}` }
 })
 
 // ── yt-dlp install / update ──────────────────────────────────────────────────
@@ -673,14 +685,13 @@ ipcMain.handle('install-ytdlp', async () => {
   })
 })
 
-ipcMain.handle('update-ytdlp', async () =>
-  new Promise(resolve => {
-    execFile(YTDLP, ['-U'], { timeout: 300000 }, (error, stdout) => {
-      if (error) resolve({ success: false, error: error.message })
-      else resolve({ success: true, output: stdout })
-    })
-  })
-)
+ipcMain.handle('update-ytdlp', async () => {
+  const how = await tools.update()
+  if (how !== 'skipped') return { success: how !== 'failed', how, version: await tools.version() }
+  // نسخةٌ ثبّتَها صاحبُها بطريقتِه: تُحدِّثُ نفسَها إن كانت ممّا يُحدَّث
+  return new Promise(resolve => execFile(YTDLP, ['-U'], { timeout: 300000 }, (error, stdout, stderr) =>
+    resolve(error ? { success: false, error: String(stderr || error.message).trim() } : { success: true, how: 'updated' })))
+})
 
 // ── المهامّ ──────────────────────────────────────────────────────────────────
 // jobs: [{ bin, args, outFile? } | { op: 'fetch' | 'finish', … }] — انظر `runner.js`.
@@ -754,7 +765,7 @@ ipcMain.on('drag-file', (event, filePath) => {
 ipcMain.handle('check-playlist', async (event, url) =>
   new Promise(resolve => {
     const argv = ['--flat-playlist', '--dump-single-json', '--no-warnings', '--', String(url)]
-    execFile(YTDLP, argv, { timeout: 20000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
+    askYtdlp(argv, { timeout: 20000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
       if (error || !stdout) { resolve(null); return }
       try {
         const info = JSON.parse(stdout)
@@ -1088,7 +1099,7 @@ ipcMain.handle('unique-path', async (event, wanted, reserved) => {
 // ── Media info (online) ──────────────────────────────────────────────────────
 const mediaInfo = url =>
   new Promise(resolve => {
-    execFile(YTDLP, ['--dump-json', '--no-playlist', '--no-warnings', '--', String(url)], { timeout: 45000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
+    askYtdlp(['--dump-json', '--no-playlist', '--no-warnings', '--', String(url)], { timeout: 45000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
       if (error || !stdout) { resolve(null); return }
       try {
         const info = JSON.parse(stdout)
@@ -1099,12 +1110,31 @@ const mediaInfo = url =>
           resolution: info.resolution || '—',
           ext:        info.ext || '—',
           views:      info.view_count ? info.view_count.toLocaleString() : '—',
+          description: String(info.description || ''),
           webpage_url: info.webpage_url || url
         })
       } catch(e) { resolve(null) }
     })
   })
 ipcMain.handle('get-media-info', (event, url) => mediaInfo(url))
+
+/**
+ * العنوانُ ونصُّ الوصفِ لا غير، لمقطعٍ أو قائمة. و`--flat-playlist` يأخذُ وصفَ القائمةِ
+ * نفسِها بطلبٍ واحدٍ بدلَ زيارةِ عناصرِها، وسببُ الفشلِ يعودُ مع الجواب.
+ */
+ipcMain.handle('get-media-text', (event, url) => new Promise(resolve => {
+  if (!/^https?:\/\//i.test(String(url))) { resolve({ ok: false, error: 'bad url' }); return }
+  askYtdlp(['-J', '--flat-playlist', '--no-playlist', '--no-warnings', '--', String(url)],
+    { timeout: 60000, maxBuffer: 64 * 1024 * 1024 }, (error, stdout) => {
+      try {
+        const i = JSON.parse(stdout)
+        resolve({ ok: true, title: i.title || '', description: i.description || '', uploader: i.uploader || i.channel || '' })
+      } catch (e) {
+        log(`media text failed: ${error?.message || e.message}`)
+        resolve({ ok: false, error: (/^ERROR:.*$/m.exec(error?.message || '') || [''])[0].slice(0, 400) })
+      }
+    })
+}))
 
 // ── File info (local, via ffprobe) ───────────────────────────────────────────
 ipcMain.handle('get-file-info', async (event, filePath) => {
@@ -1216,7 +1246,17 @@ ipcMain.handle('update-download', async (event, asset) => {
 })
 
 ipcMain.handle('update-cancel',  ()             => updater.cancelDownload())
-ipcMain.handle('update-install', (event, file)  => updater.install(file))
+ipcMain.handle('update-install', async (event, file) => {
+  const r = await updater.install(file)
+  log(`update install: ${r.ok ? 'ok' : `${r.reason || ''} ${r.code ?? ''} ${r.error}`}`)
+  return r
+})
+/** من أغلقَ النافذةَ إلى الشريطِ لا يرى رسالةً داخلَها، فيأتيه إشعارُ النظام. */
+ipcMain.handle('update-announce', (event, version) => {
+  if (mainWindow?.isVisible() && mainWindow.isFocused()) return
+  notify(t('إصدارٌ جديدٌ من GMD', 'A new GMD version is out'),
+    t(`الإصدار ${version}. انقر للتحديث.`, `Version ${version}. Click to update.`), () => showMain())
+})
 ipcMain.handle('update-restart', ()             => {
   // `app.exit` لا يُطلِقُ `before-quit`: تُحفَظُ المهامُّ وتُوقَفُ هنا، وإلّا بقيت يتيمة
   quitting = true

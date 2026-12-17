@@ -149,7 +149,9 @@
     "toolNotInstalled": "{{tool}} is not installed on your system",
     "installFromSettings": "It can be installed from Settings → Dependency Management",
     "goToSettings": "Go to Settings",
-    "directMoved": "Moved to the “Files” section, with search and sorting"
+    "directMoved": "Moved to the “Files” section, with search and sorting",
+    "text": "Title and description",
+    "textDesc": "Their text, ready to copy, without downloading"
   },
   "clip": {
     "title": "Trim Video/Audio",
@@ -286,12 +288,16 @@
     "manualNeeded": "Automatic installation failed. The package was downloaded — install it with:",
     "showFile": "Show file",
     "autoCheck": "Check for updates automatically",
-    "autoCheckDesc": "Checks on launch, at most once every six hours",
+    "autoCheckDesc": "At every start, then every six hours; a message appears when there is a new version",
     "allowPrerelease": "Accept beta releases",
     "allowPrereleaseDesc": "When on, beta versions are offered before they are stable",
     "bannerTitle": "A new version of GMD is available: {{version}}",
-    "bannerAction": "Go to updates",
-    "bannerDismiss": "Not now"
+    "bannerAction": "Update",
+    "bannerDismiss": "Not now",
+    "dialogTitle": "A new GMD version is out",
+    "later": "Later",
+    "tryAgain": "Try again",
+    "dismissed": "Not installed: the password was not confirmed. Try again, or install the package with this command:"
   },
   "clipRange": {
     "title": "Clip a part",
@@ -522,7 +528,12 @@
     "noneHere": "Nothing here",
     "resume": "Resume",
     "clearTip": "Removes them from the list only. Files stay.",
-    "showAll": "Show all tasks"
+    "showAll": "Show all tasks",
+    "select": "Select",
+    "selected": "Selected: {{n}}",
+    "selectAll": "Select all",
+    "selectNone": "Select none",
+    "removeChosen": "Remove from list"
   },
   "note": {
     "already-small": "The file is already small, so it was left as is.",
@@ -592,7 +603,9 @@
     "autostart": "Start with the system",
     "autostartTip": "In the tray, so it can notice your browsers",
     "browserWatch": "Suggest the browser extension",
-    "browserWatchTip": "When a browser without it opens"
+    "browserWatchTip": "When a browser without it opens",
+    "autoTools": "Update yt-dlp automatically",
+    "autoToolsTip": "In the background at every start, then every six hours. ffmpeg is updated with your system"
   },
   "browser": {
     "how_registered": "Done. Close {{name}} completely and open it again. The extension will be there.",
@@ -621,5 +634,23 @@
     "has": "Extension installed",
     "hasNot": "Extension not installed",
     "none": "No supported browser found"
+  },
+  "theme": {
+    "dark": "Theme: dark",
+    "light": "Theme: light",
+    "auto": "Theme: follow system"
+  },
+  "text": {
+    "description": "Description",
+    "none": "This item has no description",
+    "copied": "Copied",
+    "copyAll": "Copy title and description",
+    "fetch": "Fetch"
+  },
+  "tools": {
+    "updated": "Updated",
+    "current": "This is the latest version",
+    "waiting": "The new version is downloaded and takes over when running tasks finish",
+    "failed": "Could not update"
   }
 }

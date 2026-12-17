@@ -85,10 +85,11 @@ function ReleaseNotes({ text }) {
   })
 }
 
-function UpdateManager({ compact = false, onAvailable }) {
+/** [initial] نتيجةُ فحصٍ سبق، فتُعرَضُ بلا فحصٍ ثانٍ. و[onBusy] يُخبِرُ من يحملُها أنّ عملاً يجري. */
+function UpdateManager({ compact = false, initial = null, onBusy }) {
   const { t } = useTranslation()
-  const [phase, setPhase]   = useState('idle')     // idle|checking|uptodate|available|downloading|downloaded|installing|done|error
-  const [info, setInfo]     = useState(null)
+  const [phase, setPhase]   = useState(initial ? 'available' : 'idle')     // idle|checking|uptodate|available|downloading|downloaded|installing|done|error
+  const [info, setInfo]     = useState(initial)
   const [progress, setProgress] = useState(null)
   const [error, setError]   = useState(null)
   const [manual, setManual] = useState(null)       // { file, cmd }
@@ -116,7 +117,6 @@ function UpdateManager({ compact = false, onAvailable }) {
     setChannel(res.channel)
     if (res.updateAvailable) {
       setPhase('available')
-      onAvailable && onAvailable(res)
     } else if (!silent) {
       setPhase('uptodate')
     }
@@ -136,7 +136,7 @@ function UpdateManager({ compact = false, onAvailable }) {
     const res = await window.electronAPI.updateInstall(manual.file)
     if (res.ok) setPhase('done')
     else {
-      setManual({ file: res.file, cmd: res.cmd, reason: res.error })
+      setManual({ file: res.file || manual.file, cmd: res.cmd, dismissed: res.dismissed })
       setError(res.error)
       setPhase('manual')
     }
@@ -152,20 +152,21 @@ function UpdateManager({ compact = false, onAvailable }) {
   }
 
   const busy = phase === 'checking' || phase === 'downloading' || phase === 'installing'
+  useEffect(() => { onBusy?.(busy) }, [busy])
   const pct = progress?.percent != null ? Math.min(100, Math.round(progress.percent)) : null
 
   return (
     <div className="space-y-4">
       {/* current state line */}
       <div className="flex items-center gap-3 flex-wrap">
-        <button onClick={() => doCheck(false)} disabled={busy}
+        {!compact && <button onClick={() => doCheck(false)} disabled={busy}
           className="btn-secondary text-sm py-2 px-4 flex items-center gap-2 disabled:opacity-40">
           {phase === 'checking'
             ? <Loader2 className="w-4 h-4 animate-spin" />
             : <RefreshCw className="w-4 h-4" />}
           {t('update.checkNow')}
-        </button>
-        {channel && (
+        </button>}
+        {channel && !compact && (
           <span dir="ltr" className="text-xs font-mono text-dark-500 border border-dark-700 rounded-lg px-2 py-1">
             {channel}
           </span>
@@ -294,12 +295,15 @@ function UpdateManager({ compact = false, onAvailable }) {
               <div className="space-y-2">
                 <div className="flex items-start gap-2 text-sm text-amber-300">
                   <AlertTriangle className="w-4 h-4 flex-shrink-0 mt-0.5" />
-                  <span>{t('update.manualNeeded')}</span>
+                  <span>{t(manual.dismissed ? 'update.dismissed' : 'update.manualNeeded')}</span>
                 </div>
                 <div dir="ltr" className="font-mono text-xs bg-dark-950/60 border border-dark-800 rounded-lg p-2.5 break-all text-dark-300">
                   {manual.cmd || manual.file}
                 </div>
                 <div className="flex gap-2 flex-wrap">
+                  <button onClick={doInstall} className="btn-primary text-xs py-1.5 px-3 flex items-center gap-1.5">
+                    <RotateCw className="w-3.5 h-3.5" />{t('update.tryAgain')}
+                  </button>
                   <button onClick={() => window.electronAPI.updateReveal(manual.file)}
                     className="btn-secondary text-xs py-1.5 px-3 flex items-center gap-1.5">
                     <FolderOpen className="w-3.5 h-3.5" />{t('update.showFile')}

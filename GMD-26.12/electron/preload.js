@@ -101,6 +101,7 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Media info
   getMediaInfo: (url)      => ipcRenderer.invoke('get-media-info', url),
+  getMediaText: (url)      => ipcRenderer.invoke('get-media-text', url),
   getFileInfo:  (filePath) => ipcRenderer.invoke('get-file-info', filePath),
 
   // Self-update
@@ -110,6 +111,8 @@ contextBridge.exposeInMainWorld('electronAPI', {
   updateInstall:  (file) => ipcRenderer.invoke('update-install', file),
   updateRestart:  ()     => ipcRenderer.invoke('update-restart'),
   updateReveal:   (file) => ipcRenderer.invoke('update-reveal', file),
+  updateAnnounce: (version) => ipcRenderer.invoke('update-announce', version),
+  onToolUpdated:  on('tool-updated'),
   updateChannel:  ()     => ipcRenderer.invoke('update-channel'),
   // يُعيدُ دالّةَ فكِّ الاشتراك: كلُّ زيارةٍ للإعداداتِ كانت تُضيفُ مستمعاً لا يُزال
   onUpdateProgress: (cb) => {

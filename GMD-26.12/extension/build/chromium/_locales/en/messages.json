@@ -1,0 +1,140 @@
+{
+  "dir": {
+    "message": "ltr"
+  },
+  "extName": {
+    "message": "GMD — Media Downloader"
+  },
+  "extDesc": {
+    "message": "Finds media and file links on a page and downloads them with the GMD app on your computer."
+  },
+  "online": {
+    "message": "Connected"
+  },
+  "offlineShort": {
+    "message": "Not connected"
+  },
+  "offline": {
+    "message": "GMD is not running. Open it and try again."
+  },
+  "launch": {
+    "message": "Open GMD"
+  },
+  "openApp": {
+    "message": "Open app"
+  },
+  "tabMedia": {
+    "message": "Media"
+  },
+  "tabLinks": {
+    "message": "Links"
+  },
+  "all": {
+    "message": "All"
+  },
+  "find": {
+    "message": "Search…"
+  },
+  "capture": {
+    "message": "Take over browser downloads"
+  },
+  "captureTip": {
+    "message": "Every download the browser starts moves to GMD while it is running"
+  },
+  "asIs": {
+    "message": "As is"
+  },
+  "video": {
+    "message": "Video"
+  },
+  "audio": {
+    "message": "Audio"
+  },
+  "best": {
+    "message": "Best"
+  },
+  "mp4": {
+    "message": "MP4"
+  },
+  "original": {
+    "message": "Original"
+  },
+  "noShrink": {
+    "message": "No shrinking"
+  },
+  "shrinkLight": {
+    "message": "Shrink: light"
+  },
+  "shrinkMedium": {
+    "message": "Shrink: medium"
+  },
+  "shrinkStrong": {
+    "message": "Shrink: strong"
+  },
+  "chooseFolder": {
+    "message": "Choose the folder"
+  },
+  "download": {
+    "message": "Download"
+  },
+  "downloadPicked": {
+    "message": "Download selected"
+  },
+  "sent": {
+    "message": "Sent to GMD ✓"
+  },
+  "failed": {
+    "message": "Could not send"
+  },
+  "thisPage": {
+    "message": "The clip on this page"
+  },
+  "stream": {
+    "message": "Stream"
+  },
+  "checking": {
+    "message": "Checking the page…"
+  },
+  "noPageVideo": {
+    "message": "No known clip on the page itself"
+  },
+  "nothing": {
+    "message": "Nothing found. Play the clip on the page, then reopen this."
+  },
+  "noLinks": {
+    "message": "No file links on this page"
+  },
+  "allTypes": {
+    "message": "All types"
+  },
+  "kind_video": {
+    "message": "Video"
+  },
+  "kind_audio": {
+    "message": "Audio"
+  },
+  "kind_documents": {
+    "message": "Documents"
+  },
+  "kind_archives": {
+    "message": "Archives"
+  },
+  "kind_images": {
+    "message": "Images"
+  },
+  "kind_packages": {
+    "message": "Packages"
+  },
+  "menuLink": {
+    "message": "Download link with GMD"
+  },
+  "menuMedia": {
+    "message": "Download this with GMD"
+  },
+  "menuPageVideo": {
+    "message": "Download page video with GMD"
+  },
+  "menuPageAudio": {
+    "message": "Download page audio with GMD"
+  }
+}

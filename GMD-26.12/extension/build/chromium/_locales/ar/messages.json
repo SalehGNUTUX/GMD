@@ -1,0 +1,140 @@
+{
+  "dir": {
+    "message": "rtl"
+  },
+  "extName": {
+    "message": "GMD — منزّل الوسائط"
+  },
+  "extDesc": {
+    "message": "يكشفُ المقاطعَ والروابطَ في الصفحةِ وينزّلُها ببرنامج GMD على جهازك."
+  },
+  "online": {
+    "message": "متّصل"
+  },
+  "offlineShort": {
+    "message": "غير متّصل"
+  },
+  "offline": {
+    "message": "GMD لا يعملُ الآن. افتحْه ثمّ أعد المحاولة."
+  },
+  "launch": {
+    "message": "افتح GMD"
+  },
+  "openApp": {
+    "message": "افتح البرنامج"
+  },
+  "tabMedia": {
+    "message": "المقاطع"
+  },
+  "tabLinks": {
+    "message": "الروابط"
+  },
+  "all": {
+    "message": "الكلّ"
+  },
+  "find": {
+    "message": "ابحث…"
+  },
+  "capture": {
+    "message": "تولَّ تنزيلات المتصفّح"
+  },
+  "captureTip": {
+    "message": "كلُّ ملفٍّ يبدأُ المتصفّحُ تنزيلَه ينتقلُ إلى GMD ما دامَ يعمل"
+  },
+  "asIs": {
+    "message": "كما هو"
+  },
+  "video": {
+    "message": "فيديو"
+  },
+  "audio": {
+    "message": "صوت"
+  },
+  "best": {
+    "message": "أفضل جودة"
+  },
+  "mp4": {
+    "message": "MP4"
+  },
+  "original": {
+    "message": "الأصل"
+  },
+  "noShrink": {
+    "message": "بلا تقليص"
+  },
+  "shrinkLight": {
+    "message": "تقليص خفيف"
+  },
+  "shrinkMedium": {
+    "message": "تقليص متوسّط"
+  },
+  "shrinkStrong": {
+    "message": "تقليص قويّ"
+  },
+  "chooseFolder": {
+    "message": "اختر مجلَّد الحفظ"
+  },
+  "download": {
+    "message": "نزِّل"
+  },
+  "downloadPicked": {
+    "message": "نزِّل المحدَّد"
+  },
+  "sent": {
+    "message": "أُرسِلَ إلى GMD ✓"
+  },
+  "failed": {
+    "message": "تعذّرَ الإرسال"
+  },
+  "thisPage": {
+    "message": "المقطعُ في هذه الصفحة"
+  },
+  "stream": {
+    "message": "بثّ"
+  },
+  "checking": {
+    "message": "جارٍ فحصُ الصفحة…"
+  },
+  "noPageVideo": {
+    "message": "لم يُعثَر على مقطعٍ معروفٍ في الصفحةِ نفسِها"
+  },
+  "nothing": {
+    "message": "لا مقاطعَ هنا. شغّل المقطعَ في الصفحةِ ثمّ أعد الفتح."
+  },
+  "noLinks": {
+    "message": "لا روابطَ ملفّاتٍ في الصفحة"
+  },
+  "allTypes": {
+    "message": "كلُّ الأنواع"
+  },
+  "kind_video": {
+    "message": "فيديو"
+  },
+  "kind_audio": {
+    "message": "صوت"
+  },
+  "kind_documents": {
+    "message": "مستندات"
+  },
+  "kind_archives": {
+    "message": "أرشيفات"
+  },
+  "kind_images": {
+    "message": "صور"
+  },
+  "kind_packages": {
+    "message": "برامج وحزم"
+  },
+  "menuLink": {
+    "message": "نزِّل الرابط بـGMD"
+  },
+  "menuMedia": {
+    "message": "نزِّل هذا بـGMD"
+  },
+  "menuPageVideo": {
+    "message": "نزِّل فيديو الصفحة بـGMD"
+  },
+  "menuPageAudio": {
+    "message": "نزِّل صوت الصفحة بـGMD"
+  }
+}

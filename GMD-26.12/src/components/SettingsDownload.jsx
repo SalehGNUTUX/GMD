@@ -4,7 +4,7 @@ import { CheckCircle, FolderOpen, Puzzle, RotateCcw, ToggleLeft, ToggleRight } f
 import { CATEGORIES } from '../fileKinds'
 import { useDirs } from '../hooks'
 
-function Toggle({ on, label, tip, onChange }) {
+export function Toggle({ on, label, tip, onChange }) {
   const Icon = on ? ToggleRight : ToggleLeft
   return (
     <button onClick={() => onChange(!on)} title={tip} role="switch" aria-checked={on}

@@ -1,15 +1,17 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useRef } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { Link, Zap, ListVideo, Tv, Subtitles, Image, Package, Download } from 'lucide-react'
+import { Link, Zap, FileText, Loader2, ListVideo, Tv, Subtitles, Image, Package, Download } from 'lucide-react'
 import UrlInput from './UrlInput'
 import { JobList } from './JobCard'
 import SavePath from './SavePath'
+import MediaText from './MediaText'
 import { useDirs } from '../hooks'
 import { nameFromUrl, videoStep } from '../requests'
 import { videoFormatArgs } from '../quality'
 
 const ytdlpOptions = [
+  { id: 'TEXT',          label: 'extra.text',          desc: 'extra.textDesc',          icon: FileText },
   { id: 'PLAYLIST',      label: 'extra.playlist',      desc: 'extra.playlistDesc',      icon: ListVideo },
   { id: 'CHANNEL',       label: 'extra.channel',        desc: 'extra.channelDesc',       icon: Tv },
   { id: 'SUBS',          label: 'extra.subtitles',      desc: 'extra.subtitlesDesc',     icon: Subtitles },
@@ -22,7 +24,9 @@ function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, jobs }) {
   const [url, setUrl] = useState('')
   const [savePath, setSavePath] = useState('')
   const [selectedOption, setSelectedOption] = useState('PLAYLIST')
+  const [text, setText] = useState(null)          // { loading } أو { ok, title, description } أو { error }
   const dirs = useDirs()
+  const asText = selectedOption === 'TEXT'
   // الترجماتُ والصورُ ليست فيديو، فلكلٍّ مجلَّدُ نوعِه
   const type = { SUBS: 'documents', THUMBS: 'images' }[selectedOption] || 'video'
 
@@ -31,9 +35,21 @@ function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, jobs }) {
     if (retryUrl?.url) setUrl(retryUrl.url)
   }, [retryUrl?.at])
 
+  // جوابٌ لرابطٍ سابقٍ لا يُكتَبُ تحتَ رابطٍ جديد
+  const asked = useRef(0)
+  useEffect(() => { asked.current++; setText(null) }, [url])
+
+  const fetchText = async target => {
+    const n = ++asked.current
+    setText({ loading: true })
+    const r = await window.electronAPI.getMediaText(target)
+    if (asked.current === n) setText(r)
+  }
+
   const handleRun = () => {
     const target = url.trim()
     if (!target) { alert(t('errors.noUrl')); return }
+    if (asText) { fetchText(target); return }
     const dest = savePath || dirs[type].path
     const side = (...args) => ({ bin: 'yt-dlp', args: [...args, '--skip-download', '-o', `${dest}/%(title).180B`, '--', target] })
     let step, folder = dest
@@ -59,10 +75,6 @@ function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, jobs }) {
     setUrl(''); setSavePath('')
   }
 
-  const displayOptions = [
-    ...ytdlpOptions.slice(0, 5),
-  ]
-
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-6">
       <div className="flex items-center gap-3 mb-8">
@@ -84,10 +96,10 @@ function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, jobs }) {
 
         {/* yt-dlp options */}
         <div className="space-y-2">
-          {displayOptions.slice(0, 5).map((opt) => {
+          {ytdlpOptions.map((opt) => {
             const Icon = opt.icon
             return (
-              <button key={opt.id} onClick={() => setSelectedOption(opt.id)}
+              <button key={opt.id} data-extra={opt.id} onClick={() => setSelectedOption(opt.id)}
                 className={`w-full flex items-center gap-4 p-4 rounded-xl border transition-all text-start ${
                   selectedOption === opt.id ? 'border-gmd-500 bg-gmd-900/30' : 'border-dark-600 bg-dark-800/50 hover:border-dark-500'
                 }`}>
@@ -118,12 +130,25 @@ function ExtraOptions({ setCurrentView, handleRunCommand, retryUrl, jobs }) {
         </button>
       </div>
 
-      <SavePath type={type} value={savePath} onChange={setSavePath} />
+      {text?.loading && (
+        <div className="glass-panel p-4 flex items-center gap-3 text-sm text-dark-400">
+          <Loader2 className="w-5 h-5 animate-spin text-gmd-400" />{t('info.fetching')}
+        </div>
+      )}
+      {asText && text?.ok && <MediaText title={text.title} description={text.description} />}
+      {asText && text && !text.loading && !text.ok && (
+        <div className="glass-panel p-4 text-sm text-red-400 space-y-1">
+          <p>{t('info.unavailable')}</p>
+          {text.error && <p dir="ltr" className="text-xs break-words text-start">{text.error}</p>}
+        </div>
+      )}
+
+      {!asText && <SavePath type={type} value={savePath} onChange={setSavePath} />}
 
       <div className="flex gap-3 pt-4">
         <button onClick={() => setCurrentView('menu')} className="btn-secondary flex-1">{t('common.back')}</button>
-        <button onClick={handleRun} disabled={!dirs} className="btn-primary flex-1 disabled:opacity-50">
-          {t('common.run')}
+        <button onClick={handleRun} data-run disabled={!dirs || text?.loading} className="btn-primary flex-1 disabled:opacity-50">
+          {t(asText ? 'text.fetch' : 'common.run')}
         </button>
       </div>
 

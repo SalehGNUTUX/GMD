@@ -1,8 +1,9 @@
 import React, { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { Link, Info, Film, User, Clock, Monitor, FileType, Eye, Globe, Loader2 } from 'lucide-react'
+import { Link, Info, User, Clock, Monitor, FileType, Eye, Globe, Loader2 } from 'lucide-react'
 import UrlInput from './UrlInput'
+import MediaText from './MediaText'
 
 function MediaInfo({ setCurrentView }) {
   const { t } = useTranslation()
@@ -61,7 +62,7 @@ function MediaInfo({ setCurrentView }) {
 
       {info && (
         <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
-          <InfoRow icon={Film}     label={t('info.mediaTitle')} value={info.title} />
+          <MediaText title={info.title === '—' ? '' : info.title} description={info.description} />
           <InfoRow icon={User}     label={t('info.uploader')}   value={info.uploader} />
           <InfoRow icon={Clock}    label={t('info.duration')}   value={info.duration} />
           <InfoRow icon={Monitor}  label={t('info.resolution')} value={info.resolution} />
