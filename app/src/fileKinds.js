@@ -3,22 +3,13 @@
  *
  * الفئةُ للتجميعِ والامتدادُ للتبويب: من نزّلَ عشرينَ ملفّاً يريدُ أن يرى
  * «الأرشيفاتِ» معاً أوّلاً، ثمّ يضيّقَ إلى `zip` وحدَه. والجدولُ نفسُه في نسخةِ
- * الهاتف (`FileKinds.kt`) فلا يختلفُ تصنيفُ ملفٍّ بينَ النسختَين.
+ * الهاتف (`FileKinds.kt`) فلا يختلفُ تصنيفُ ملفٍّ بينَ النسختَين. وعمليّةُ main تقرؤُه
+ * لتختارَ مجلَّدَ الحفظِ (`electron/dirs.js`)، ولذلك هو ملفُّ JSON تقرؤُه العمليّتان.
  */
 
-export const CATEGORIES = ['documents', 'archives', 'images', 'packages', 'media', 'other']
+import TABLE from '../electron/fileKinds.json'
 
-const TABLE = {
-  documents: ['pdf', 'doc', 'docx', 'odt', 'rtf', 'txt', 'md', 'epub', 'mobi', 'azw3', 'djvu',
-              'xls', 'xlsx', 'ods', 'csv', 'ppt', 'pptx', 'odp', 'json', 'xml', 'html', 'htm'],
-  archives:  ['zip', 'rar', '7z', 'tar', 'gz', 'tgz', 'bz2', 'tbz2', 'xz', 'txz', 'zst', 'lz',
-              'lzma', 'cab', 'tar.gz', 'tar.xz', 'tar.bz2', 'tar.zst'],
-  images:    ['jpg', 'jpeg', 'png', 'gif', 'webp', 'svg', 'bmp', 'tif', 'tiff', 'heic', 'avif', 'ico'],
-  packages:  ['apk', 'xapk', 'apks', 'deb', 'rpm', 'appimage', 'flatpak', 'flatpakref', 'snap',
-              'exe', 'msi', 'dmg', 'iso', 'img', 'run', 'sh', 'bin', 'jar'],
-  media:     ['mp4', 'mkv', 'webm', 'avi', 'mov', 'm4v', 'ts', 'flv', 'mp3', 'm4a', 'opus',
-              'flac', 'wav', 'ogg', 'oga', 'aac'],
-}
+export const CATEGORIES = ['video', 'audio', 'documents', 'archives', 'images', 'packages', 'other']
 
 const BY_EXT = new Map()
 for (const [cat, exts] of Object.entries(TABLE)) for (const e of exts) BY_EXT.set(e, cat)
@@ -26,14 +17,14 @@ for (const [cat, exts] of Object.entries(TABLE)) for (const e of exts) BY_EXT.se
 /** امتدادُ الاسمِ بحروفٍ صغيرة، والمركَّبُ منه (`tar.gz`) امتدادٌ واحد. وبلا امتدادٍ: ''. */
 export function extOf(name) {
   const lower = String(name || '').toLowerCase()
-  const compound = lower.match(/\.(tar\.(?:gz|xz|bz2|zst))$/)
+  const compound = lower.match(/\.(tar\.(?:gz|xz|bz2|zst|lz4|lz))$/)
   if (compound) return compound[1]
   const dot = lower.lastIndexOf('.')
   // نقطةٌ في أوّلِ الاسمِ ملفٌّ مخفيٌّ لا امتداد
   if (dot <= 0 || dot === lower.length - 1) return ''
   const ext = lower.slice(dot + 1)
   // ما طالَ أو حوى فراغاً جزءٌ من الاسمِ لا امتداد: «تقرير v2.final version»
-  return ext.length > 10 || /\s/.test(ext) ? '' : ext
+  return ext.length > 11 || /\s/.test(ext) ? '' : ext
 }
 
 export function categoryOf(ext) {

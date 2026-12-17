@@ -2,20 +2,21 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
-  Link, Folder, FolderOpen, Download, FileText, Archive, Image, Package, Film, File,
+  Link, FolderOpen, Download, FileText, Archive, Image, Package, Film, Music, File,
   Search, ArrowDownWideNarrow, ArrowUpNarrowWide, RefreshCw, Trash2, Copy, Layers,
-  AlertCircle, X,
+  X,
 } from 'lucide-react'
 import UrlInput from './UrlInput'
-import JobProgress from './JobProgress'
+import { JobList } from './JobCard'
+import { FolderField } from './SavePath'
 import ConfirmDialog from './ConfirmDialog'
 import { formatSize } from '../library'
 import { CATEGORIES, categoryOf, extOf, sortFiles } from '../fileKinds'
-import { readSettings } from '../settings'
+import { fileStep, nameFromUrl } from '../requests'
 
 const CAT_ICON = {
   documents: FileText, archives: Archive, images: Image,
-  packages: Package, media: Film, other: File,
+  packages: Package, video: Film, audio: Music, other: File,
 }
 
 /** المخطَّطاتُ التي تفهمُها الأداتان؛ وما عداها يُرَدُّ قبلَ أن يصلَ إليهما. */
@@ -29,20 +30,18 @@ function validUrl(raw) {
 /**
  * قسمُ الملفّات: تنزيلُ رابطٍ مباشرٍ وعرضُ ما نزلَ به.
  *
- * المعرضُ للمرئيِّ والصوتيِّ ممّا نزّلَه yt-dlp، وهذا لما نزلَ بـwget أو aria2c
- * أيّاً كانَ نوعُه. والمصدرُ سجلٌّ في عمليّةِ main لا قراءةُ مجلَّد: مجلَّدُ
+ * المعرضُ للمرئيِّ والصوتيِّ، وهذا لما نزلَ برابطٍ مباشرٍ أيّاً كانَ نوعُه: يُنزَّلُ
+ * مقسَّماً (`electron/segments.js`) ويُحفَظُ في مجلَّدِ نوعِه. والمصدرُ سجلٌّ في عمليّةِ main لا قراءةُ مجلَّد: مجلَّدُ
  * التنزيلاتِ عندَ أكثرِ الناسِ `~/Downloads` نفسُه، فقراءتُه تجعلُ القسمَ مستكشفاً
- * لكلِّ ما فيه — انظر `files-begin` في `main.js`.
+ * لكلِّ ما فيه.
  *
  * وحالةُ النموذجِ في [section] المرفوعِ إلى `App` كقسمَي التنزيل، فلا يضيعُ الرابطُ
  * بالتنقُّل، ويُتابَعُ التنزيلُ من الشريطِ السفليِّ في أيِّ شاشة.
  */
-function Files({ setCurrentView, handleRunCommand, retryUrl, section, patch, job, onCancel }) {
+function Files({ setCurrentView, handleRunCommand, retryUrl, section, patch, jobs }) {
   const { t, i18n } = useTranslation()
-  const running = !!job
-  const { url, savePath, tool } = section
+  const { url, savePath } = section
 
-  const [installed, setInstalled] = useState({ wget: null, aria2c: null })
   const [items, setItems] = useState(null)
   const [query, setQuery] = useState('')
   const [sortKey, setSortKey] = useState('date')
@@ -54,76 +53,27 @@ function Files({ setCurrentView, handleRunCommand, retryUrl, section, patch, job
 
   const reload = async () => setItems(await window.electronAPI.filesList())
 
+  // ما اكتملَ وأنتَ في الشاشةِ يظهرُ حالَ انتهاءِ التنزيل
   useEffect(() => {
     reload()
-    window.electronAPI.checkTool('wget').then(r => setInstalled(s => ({ ...s, wget: r })))
-    window.electronAPI.checkTool('aria2c').then(r => setInstalled(s => ({ ...s, aria2c: r })))
-    if (savePath) return
-    const s = readSettings()
-    if (s.defaultPaths?.enabled && s.defaultPaths?.downloads) patch({ savePath: s.defaultPaths.downloads })
-    else if (s.lastSaveDirs?.files) patch({ savePath: s.lastSaveDirs.files })
-    else window.electronAPI.getHomeDir().then(h => patch({ savePath: `${h}/Downloads/GMD` }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    return window.electronAPI.onFilesChanged(reload)
   }, [])
-
-  // ما اكتملَ وأنتَ في الشاشةِ يظهرُ حالَ انتهاءِ التنزيل
-  useEffect(() => { if (!running) reload() }, [running])
 
   useEffect(() => {
     if (retryUrl?.url) patch({ url: retryUrl.url })
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [retryUrl?.at])
 
-  // أداةٌ غيرُ مثبَّتةٍ تُستبدَلُ بأختِها إن وُجِدت، فلا يقفُ الزرُّ معطَّلاً بلا سبب
-  useEffect(() => {
-    if (installed[tool] === false) {
-      const other = tool === 'wget' ? 'aria2c' : 'wget'
-      if (installed[other]) patch({ tool: other })
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [installed])
-
-  const chooseFolder = async () => {
-    const folder = await window.electronAPI.selectFolder()
-    if (folder) patch({ savePath: folder })
-  }
-
-  const toolMissing = installed[tool] === false
   const urlOk = validUrl(url || '')
+  /** النوعُ من الرابطِ إن دلَّ عليه، وإلّا فحينَ يُسمّي الخادمُ الملفّ. */
+  const guess = urlOk ? categoryOf(extOf(nameFromUrl(url.trim()))) : 'other'
+  const type = guess === 'other' ? null : guess
 
-  const runDownload = async () => {
-    if (!url.trim()) { alert(t('errors.noUrl')); return }
-    if (!urlOk) { alert(t('files.badUrl')); return }
-    if (!savePath) { alert(t('errors.noFolder')); return }
-    const target = url.trim()
-
-    const token = await window.electronAPI.filesBegin(savePath)
-    if (!token) { alert(t('files.folderFailed')); return }
-
-    const args = tool === 'wget'
-      // نقاطُ «mega» سطرٌ لكلِّ 3 م.ب فيه النسبةُ والسرعة، وشريطُ wget لا يُطبَعُ بلا طرفيّة.
-      // و`--content-disposition` يأخذُ الاسمَ الذي يُعلنُه الخادمُ بدلَ `download.php`.
-      ? ['--progress=dot:mega', '--content-disposition', '-P', savePath, '--', target]
-      // ملفُّ torrent أو metalink يُحفَظُ كما هو: بلا ذلك يتبعُه aria2c فيُنزّلُ ما وصفَه
-      // من شبكةِ الندِّ ويبقى يَبذُرُه — وهو ما لم يطلبْه أحد.
-      : ['--summary-interval=1', '--console-log-level=warn', '--auto-file-renaming=true',
-         '--follow-torrent=false', '--follow-metalink=false', '--seed-time=0',
-         '-d', savePath, '--', target]
-
-    const s = readSettings()
-    localStorage.setItem('gmd-settings', JSON.stringify({
-      ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), files: savePath },
-    }))
-
-    const name = decodeURIComponent(target.split(/[?#]/)[0].split('/').pop() || '') || target
-    let res = null
-    try {
-      res = await handleRunCommand({ bin: tool, args }, t('files.title'), name, savePath,
-        { kind: 'files', url: target, title: name, choice: tool })
-    } finally {
-      await window.electronAPI.filesFinish({ token, url: target, success: !!res?.success })
-      reload()
-    }
+  const runDownload = () => {
+    if (!urlOk) { alert(t(url.trim() ? 'files.badUrl' : 'errors.noUrl')); return }
+    const target = url.trim(), name = nameFromUrl(target)
+    handleRunCommand(fileStep({ url: target, dest: savePath }), name, savePath, { kind: 'files', url: target, title: name })
+    patch({ url: '', savePath: '' })
   }
 
   // ── العرض ────────────────────────────────────────────────────────────────
@@ -230,52 +180,17 @@ function Files({ setCurrentView, handleRunCommand, retryUrl, section, patch, job
       {/* النموذج */}
       <div className="glass-panel p-6 space-y-4">
         <label className="block text-sm font-medium text-dark-300">{t('files.directUrl')}</label>
-        <UrlInput value={url} onChange={v => patch({ url: v })} placeholder="https://…" icon={Link} disabled={running} />
+        <UrlInput value={url} onChange={v => patch({ url: v })} placeholder="https://…" icon={Link} />
         {url && !urlOk && <p className="text-xs text-amber-400">{t('files.badUrl')}</p>}
 
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-sm text-dark-400 me-1">{t('extra.downloadTool')}</span>
-          {['wget', 'aria2c'].map(name => (
-            <button key={name} disabled={running} onClick={() => patch({ tool: name })}
-              title={t(name === 'wget' ? 'extra.wgetDesc' : 'extra.aria2cDesc')}
-              className={`px-3 py-1.5 rounded-lg border font-mono text-sm ${
-                tool === name ? 'border-gmd-500 bg-gmd-900/30' : 'border-dark-600 bg-dark-800/50'}
-                ${installed[name] === false ? 'opacity-50' : ''}`}>
-              {name}
-            </button>
-          ))}
-        </div>
+        <FolderField type={type} value={savePath} onChange={v => patch({ savePath: v })} placeholder={t('folder.byType')} />
 
-        {toolMissing && (
-          <div className="p-3 rounded-xl bg-yellow-900/20 border border-yellow-700/30 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 text-yellow-400 flex-shrink-0 mt-0.5" />
-            <div className="text-sm">
-              <p className="text-yellow-300">{t('extra.toolNotInstalled', { tool })}</p>
-              <button onClick={() => setCurrentView('settings')}
-                className="mt-1 text-xs text-gmd-400 hover:text-gmd-300 underline underline-offset-2">
-                {t('extra.goToSettings')}
-              </button>
-            </div>
-          </div>
-        )}
-
-        <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Folder className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-dark-500 pointer-events-none z-10" />
-            <input dir="ltr" type="text" value={savePath} readOnly placeholder={t('common.chooseFolder')} className="input-field ps-12" />
-          </div>
-          <button onClick={chooseFolder} disabled={running} className="btn-secondary whitespace-nowrap">{t('common.chooseFolder')}</button>
-        </div>
-
-        {running
-          ? <JobProgress job={job} onCancel={onCancel} />
-          : (
-            <button onClick={runDownload} disabled={toolMissing || !urlOk}
-              className="btn-primary w-full disabled:opacity-50">
-              <Download className="w-4 h-4 inline me-2" />{t('files.download')}
-            </button>
-          )}
+        <button onClick={runDownload} disabled={!urlOk} className="btn-primary w-full disabled:opacity-50">
+          <Download className="w-4 h-4 inline me-2" />{t('files.download')}
+        </button>
       </div>
+
+      <JobList jobs={jobs} />
 
       {/* أدواتُ البحثِ والفرز */}
       <div className="glass-panel p-4 space-y-3">

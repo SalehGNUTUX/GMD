@@ -1,0 +1,192 @@
+import React, { useEffect, useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import {
+  Loader2, CheckCircle, XCircle, Clock, Zap, Play, ExternalLink, FolderOpen, Share2, Pin, RotateCcw,
+  PictureInPicture2, X, Copy, Mail, Bluetooth, Smartphone, GripVertical, Check, Ban, Layers, FileText,
+} from 'lucide-react'
+import { bytes, clock, percentText } from '../format'
+import { categoryOf, extOf } from '../fileKinds'
+import { mediaUrl } from '../library'
+import { errorLine } from '../history'
+import { isLive, useDirs } from '../hooks'
+
+export const baseName = p => String(p || '').split('/').pop()
+const dirName = p => String(p || '').replace(/\/[^/]*$/, '')
+
+function Action({ icon: Icon, label, onClick, tone = '', title, ...rest }) {
+  return (
+    <button onClick={onClick} title={title || label} {...rest}
+      className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-sm transition-colors ${
+        tone || 'border-dark-600 bg-dark-800/60 text-dark-100 hover:border-dark-400'}`}>
+      <Icon className="w-4 h-4 flex-shrink-0" /><span>{label}</span>
+    </button>
+  )
+}
+
+/** مراحلُ المهمّةِ بالترتيب: ما تمَّ وما يجري، فلا تبدو النسبةُ عائدةً إلى الصفر. */
+function Stages({ job }) {
+  const { t } = useTranslation()
+  if (job.stages.length < 2) return null
+  const at = job.stages.indexOf(job.phase)
+  return (
+    <div className="flex flex-wrap items-center gap-1.5 text-xs">
+      {job.stages.map((s, i) => {
+        const done = job.status === 'done' || (at >= 0 && i < at)
+        return (
+          <span key={s} className={`flex items-center gap-1 px-2 py-0.5 rounded-full border ${
+            done ? 'border-emerald-800 text-emerald-400' : i === at ? 'border-gmd-500 text-gmd-100' : 'border-dark-700 text-dark-400'}`}>
+            {done && <Check className="w-3 h-3" />}{t(`stage.${s}`)}
+          </span>
+        )
+      })}
+    </div>
+  )
+}
+
+function Share({ file }) {
+  const { t } = useTranslation()
+  const [targets, setTargets] = useState([])
+  const [said, setSaid] = useState('')
+  useEffect(() => { window.electronAPI.shareTargets().then(setTargets) }, [])
+  const icon = id => (id === 'copy' ? Copy : id === 'email' ? Mail : id === 'bluetooth' ? Bluetooth : Smartphone)
+  const send = async id => {
+    const ok = await window.electronAPI.shareFile(file, id)
+    setSaid(ok ? (id === 'copy' ? t('job.copied') : t('job.shareSent')) : t('job.shareFailed'))
+    setTimeout(() => setSaid(''), 4000)
+  }
+  return (
+    <div className="rounded-xl border border-dark-700 bg-dark-950/60 p-3 space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {targets.map(x => (
+          <Action key={x.id} icon={icon(x.id)} label={x.name || t(`job.share_${x.id}`)} onClick={() => send(x.id)} />
+        ))}
+        <div draggable onDragStart={e => { e.preventDefault(); window.electronAPI.dragFile(file) }} title={t('job.dragTip')}
+          className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-dashed border-dark-500 text-sm text-dark-200 cursor-grab">
+          <GripVertical className="w-4 h-4" />{t('job.drag')}
+        </div>
+      </div>
+      {said && <p className="text-xs text-emerald-400">{said}</p>}
+    </div>
+  )
+}
+
+function Preview({ file }) {
+  const type = categoryOf(extOf(file))
+  const src = mediaUrl(file)
+  if (type === 'video') return <video src={src} controls autoPlay className="w-full max-h-[60vh] rounded-xl bg-black" />
+  if (type === 'audio') return <audio src={src} controls autoPlay className="w-full" />
+  return <img src={src} alt={baseName(file)} className="max-h-[60vh] mx-auto rounded-xl" />
+}
+
+/**
+ * مهمّةٌ واحدةٌ بتقدُّمِها ثمّ بأزرارِ ما بعدَها. وهي نفسُها في شاشةِ المهامِّ وتحتَ نموذجِ
+ * كلِّ قسمٍ وفي النافذةِ المصغَّرة ([mini]).
+ */
+export default function JobCard({ job, mini = false, onPreview }) {
+  const { t } = useTranslation()
+  const dirs = useDirs()
+  const [panel, setPanel] = useState(null)      // 'share' | 'preview' | 'error'
+  const [output, setOutput] = useState('')
+  const live = isLive(job)
+  const file = job.files[0] || ''
+  const type = file ? categoryOf(extOf(file)) : ''
+  const previewable = ['video', 'audio', 'images'].includes(type)
+  const folder = job.savePath || dirName(file)
+  const pinnable = job.status === 'done' && file && dirs && dirs[type]?.path !== folder
+
+  useEffect(() => {
+    if (job.status === 'failed') window.electronAPI.jobOutput(job.jobId).then(o => setOutput(o || ''))
+  }, [job.status])
+
+  const toggle = p => { const next = panel === p ? null : p; setPanel(next); onPreview?.(next === 'preview') }
+  const known = live && job.percent !== null && job.percent !== undefined
+  const width = job.status === 'done' ? 100 : known ? Math.min(100, job.percent) : 0
+
+  return (
+    <div className={mini ? 'space-y-3' : 'glass-panel p-4 space-y-3'} data-job={job.jobId} data-status={job.status}>
+      <div className="flex items-start gap-3">
+        {job.status === 'done' ? <CheckCircle className="w-5 h-5 text-emerald-400 mt-0.5 flex-shrink-0" />
+          : job.status === 'failed' ? <XCircle className="w-5 h-5 text-red-400 mt-0.5 flex-shrink-0" />
+          : job.status === 'cancelled' ? <Ban className="w-5 h-5 text-dark-400 mt-0.5 flex-shrink-0" />
+          : job.status === 'waiting' ? <Clock className="w-5 h-5 text-amber-400 mt-0.5 flex-shrink-0" />
+          : <Loader2 className="w-5 h-5 text-gmd-300 animate-spin mt-0.5 flex-shrink-0" />}
+        <div className="min-w-0 flex-1">
+          <div dir="auto" className="font-medium break-words line-clamp-2 text-start" title={job.title}>
+            {(job.status === 'done' && job.files.length === 1 && baseName(file)) || job.title || baseName(job.url)}
+          </div>
+          <div className="text-sm text-dark-300">{t(`phase.${job.phase}`)}
+            {job.itemCount > 1 && job.item > 0 && live && <> · {t('job.item')} <span dir="ltr">{job.item}/{job.itemCount}</span></>}
+            {job.jobCount > 1 && live && <> · {t('job.file')} <span dir="ltr">{job.jobIndex}/{job.jobCount}</span></>}
+            {job.status === 'done' && job.files.length > 1 && <> · {t('job.files', { n: job.files.length })}</>}
+          </div>
+        </div>
+        {known && <span dir="ltr" className="font-mono text-lg font-semibold text-gmd-100 tabular-nums">{percentText(job.percent)}</span>}
+        {!live && !mini && (
+          <button onClick={() => window.electronAPI.jobsClear(job.jobId)} title={t('job.dismiss')} aria-label={t('job.dismiss')}
+            className="p-1 rounded-lg text-dark-400 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
+        )}
+      </div>
+
+      {live && (
+        <>
+          <div className="h-2.5 rounded-full bg-dark-800 overflow-hidden" role="progressbar" aria-valuenow={known ? Math.round(job.percent) : undefined}>
+            {known
+              ? <div className="h-full rounded-full bg-gradient-to-r from-gmd-400 to-gmd-300 transition-[width] duration-300" style={{ width: `${width}%` }} />
+              : <div className={`h-full w-1/3 rounded-full bg-gmd-400/70 ${job.status === 'waiting' ? '' : 'animate-pulse'}`} />}
+          </div>
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-dark-300">
+            {job.done > 0 && <span dir="ltr" className="font-mono">{bytes(job.done)}{job.total > 0 && job.phase === 'downloading' ? ` / ${bytes(job.total)}` : ''}</span>}
+            {job.speed > 0 && <span className="flex items-center gap-1" title={t('common.speed')}><Zap className="w-3 h-3" /><span dir="ltr" className="font-mono">{bytes(job.speed)}/s</span></span>}
+            {job.rate > 0 && <span className="flex items-center gap-1" title={t('job.rateTip')}><Zap className="w-3 h-3" /><span dir="ltr" className="font-mono">{job.rate.toFixed(1)}×</span></span>}
+            {job.eta !== null && job.percent > 0 && <span className="flex items-center gap-1"><Clock className="w-3 h-3" />{t('job.left')} <span dir="ltr" className="font-mono">{clock(job.eta)}</span></span>}
+            {job.connections > 1 && job.phase === 'downloading' && <span className="flex items-center gap-1" title={t('job.partsTip')}><Layers className="w-3 h-3" /><span dir="ltr">{job.connections}</span></span>}
+          </div>
+        </>
+      )}
+      <Stages job={job} />
+
+      {job.status === 'done' && (
+        <div className="text-xs text-dark-300 space-y-1">
+          <p dir="ltr" className="break-all text-start">{folder}</p>
+          {job.saved && job.saved.before > job.saved.after && (
+            <p className="text-emerald-400">{t('job.saved')} <span dir="ltr">{bytes(job.saved.before)} → {bytes(job.saved.after)} (−{Math.round((1 - job.saved.after / job.saved.before) * 100)}%)</span></p>
+          )}
+        </div>
+      )}
+      {job.note && !live && <p className="text-xs text-amber-300">{t(`note.${job.note}`)}</p>}
+      {job.status === 'failed' && (
+        <p dir="auto" className="text-xs text-red-300 break-words line-clamp-3">
+          {job.error && job.error !== 'failed' ? t([`jobError.${job.error}`, 'jobError.other']) : errorLine(output).slice(0, 400)}
+        </p>
+      )}
+
+      <div className="flex flex-wrap gap-2">
+        {live && <Action icon={XCircle} label={t('common.cancel')} onClick={() => window.electronAPI.cancelCommand(job.jobId)}
+          tone="border-red-800/60 bg-red-950/40 text-red-300 hover:border-red-500" />}
+        {job.status === 'done' && file && (
+          <>
+            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t('job.preview')} onClick={() => toggle('preview')}
+              tone="border-gmd-500 bg-gmd-600 text-white hover:bg-gmd-500" />}
+            <Action icon={ExternalLink} label={t('job.open')} title={t('files.open')} onClick={() => window.electronAPI.galleryOpen(file)} />
+            <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.galleryReveal(file)} />
+            <Action icon={Share2} label={t('job.share')} onClick={() => toggle('share')} />
+          </>
+        )}
+        {job.status === 'done' && !file && folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(folder)} />}
+        {pinnable && <Action icon={Pin} label={t('folder.pin', { type: t(`files.cat_${type}`) })} title={t('folder.pinTip')} onClick={() => window.electronAPI.setDir(type, folder)} />}
+        {['failed', 'cancelled'].includes(job.status) && <Action icon={RotateCcw} label={t('job.retry')} onClick={() => window.electronAPI.retryJob(job.jobId)} />}
+        {job.status === 'failed' && <Action icon={FileText} label={t('job.details')} onClick={() => toggle('error')} />}
+        {!mini && job.kind !== 'local' && <Action icon={PictureInPicture2} label={t('job.window')} title={t('job.windowTip')} onClick={() => window.electronAPI.openMini(job.jobId)} />}
+      </div>
+
+      {panel === 'share' && file && <Share file={file} />}
+      {panel === 'preview' && file && <Preview file={file} />}
+      {panel === 'error' && <pre dir="ltr" className="max-h-40 overflow-auto rounded-xl bg-dark-950 p-3 text-xs text-red-200 whitespace-pre-wrap break-all select-text">{output.slice(-4000)}</pre>}
+    </div>
+  )
+}
+
+/** مهامُّ قسمٍ بعينِه تحتَ نموذجِه. */
+export function JobList({ jobs }) {
+  return jobs.length ? <div className="space-y-3">{jobs.map(j => <JobCard key={j.jobId} job={j} />)}</div> : null
+}

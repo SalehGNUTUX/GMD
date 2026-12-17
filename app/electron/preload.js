@@ -1,16 +1,25 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+/** اشتراكٌ يُعيدُ دالّةَ فكِّه. */
+const on = channel => cb => {
+  const fn = (event, data) => cb(data)
+  ipcRenderer.on(channel, fn)
+  return () => ipcRenderer.removeListener(channel, fn)
+}
+
 contextBridge.exposeInMainWorld('electronAPI', {
   // Window controls
   minimize: () => ipcRenderer.invoke('minimize'),
   maximize: () => ipcRenderer.invoke('maximize'),
   close:    () => ipcRenderer.invoke('close'),
+  quit:     () => ipcRenderer.invoke('quit'),
+  showMain: (view) => ipcRenderer.invoke('show-main', view),
 
   // External links
   openExternal: (url) => ipcRenderer.invoke('open-external', url),
 
   // File / folder dialogs
-  selectFolder:        ()       => ipcRenderer.invoke('select-folder'),
+  selectFolder:        (start)  => ipcRenderer.invoke('select-folder', start),
   selectFile:          ()       => ipcRenderer.invoke('select-file'),
   selectMultipleFiles: ()       => ipcRenderer.invoke('select-multiple-files'),
   openFolder:          (path)   => ipcRenderer.invoke('open-folder', path),
@@ -36,19 +45,55 @@ contextBridge.exposeInMainWorld('electronAPI', {
   runningJobs:    ()       => ipcRenderer.invoke('running-jobs'),
   checkPlaylist:  (url)    => ipcRenderer.invoke('check-playlist', url),
 
+  // المهامُّ ونوافذُها
+  jobsList:   ()   => ipcRenderer.invoke('jobs-list'),
+  jobsClear:  (id) => ipcRenderer.invoke('jobs-clear', id),
+  jobOutput:  (id) => ipcRenderer.invoke('job-output', id),
+  retryJob:   (id) => ipcRenderer.invoke('job-retry', id),
+  onJobRetry:    on('job-retry'),
+  openMini:   (id) => ipcRenderer.invoke('mini-open', id),
+  onJobState:    on('job-state'),
+  onJobsCleared: on('jobs-cleared'),
+  onNavigate:    on('navigate'),
+
+  // إعداداتُ main والمجلَّداتُ الافتراضيّةُ بالنوع
+  getPrefs:    ()          => ipcRenderer.invoke('prefs-get'),
+  setPrefs:    (patch)     => ipcRenderer.invoke('prefs-set', patch),
+  listDirs:    ()          => ipcRenderer.invoke('dirs-list'),
+  setDir:      (type, dir) => ipcRenderer.invoke('dirs-set', type, dir),
+  migrateDirs: (old)       => ipcRenderer.invoke('dirs-migrate', old),
+  typeOfFile:  (name)      => ipcRenderer.invoke('dir-type', name),
+  onPrefsChanged: on('prefs-changed'),
+  onDirsChanged:  on('dirs-changed'),
+  onFilesChanged: on('files-changed'),
+
+  // المشاركة
+  shareTargets: ()          => ipcRenderer.invoke('share-targets'),
+  shareFile:    (path, how) => ipcRenderer.invoke('share-file', path, how),
+  dragFile:     (path)      => ipcRenderer.send('drag-file', path),
+
+  // المتصفّحاتُ وإضافتُها
+  rendererReady:   ()          => ipcRenderer.invoke('renderer-ready'),
+  onBrowserAdd:    on('browser-add'),
+  browsersList:    ()          => ipcRenderer.invoke('browsers-list'),
+  browserInfo:     (key)       => ipcRenderer.invoke('browser-info', key),
+  browserSetup:    (key)       => ipcRenderer.invoke('browser-setup', key),
+  browserOpen:     (key, what) => ipcRenderer.invoke('browser-open', key, what),
+  browserIgnore:   (key, yes)  => ipcRenderer.invoke('browser-ignore', key, yes),
+  extensionFolder: ()          => ipcRenderer.invoke('extension-folder'),
+  onBrowserConnected: on('browser-connected'),
+  onBrowsersChanged:  on('browsers-changed'),
+
   // المعرض والمشغّل
   galleryList:   (roots)    => ipcRenderer.invoke('gallery-list', roots),
   galleryThumb:  (filePath) => ipcRenderer.invoke('gallery-thumb', filePath),
   galleryTrash:  (paths)    => ipcRenderer.invoke('gallery-trash', paths),
   galleryReveal: (filePath) => ipcRenderer.invoke('gallery-reveal', filePath),
   galleryOpen:   (filePath) => ipcRenderer.invoke('gallery-open', filePath),
-  deleteTemp:    (filePath) => ipcRenderer.invoke('delete-temp', filePath),
   sharePackage:  ()         => ipcRenderer.invoke('share-package'),
   uniquePath:    (p, reserved) => ipcRenderer.invoke('unique-path', p, reserved),
 
   // قسمُ الملفّات: ما نُزِّلَ برابطٍ مباشر
-  filesBegin:  (dir)   => ipcRenderer.invoke('files-begin', dir),
-  filesFinish: (opts)  => ipcRenderer.invoke('files-finish', opts),
   filesList:   ()      => ipcRenderer.invoke('files-list'),
   filesTrash:  (paths) => ipcRenderer.invoke('files-trash', paths),
   filesForget: (paths) => ipcRenderer.invoke('files-forget', paths),
@@ -80,9 +125,4 @@ contextBridge.exposeInMainWorld('electronAPI', {
 
   // Language sync for native context menu
   setLanguage: (lang) => ipcRenderer.send('set-language', lang),
-
-  // Streaming events
-  onCommandOutput:    (cb) => ipcRenderer.on('command-output', (event, data) => cb(data)),
-  onCommandDone:      (cb) => ipcRenderer.on('command-done',   (event, data) => cb(data)),
-  removeAllListeners: (ch) => ipcRenderer.removeAllListeners(ch),
 })

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, protocol, Menu, net } = require('electron')
+const { app, BrowserWindow, ipcMain, dialog, shell, protocol, Menu, net, Notification, clipboard, nativeImage } = require('electron')
 const { pathToFileURL } = require('url')
 const { Readable } = require('stream')
 const path = require('path')
@@ -6,6 +6,13 @@ const { spawn, execFile } = require('child_process')
 const fs = require('fs')
 const os = require('os')
 const updater = require('./updater')
+const { createRunner } = require('./runner')
+const { createDirs, typeOf, TYPES } = require('./dirs')
+const { createPrefs } = require('./prefs')
+const { createMinis, createTray, trayHost, raise } = require('./windows')
+const { createBrowsers } = require('./browsers')
+const { createBridge } = require('./bridge')
+const extensionId = require('../extension/id.json')
 
 // Must be called before app is ready
 protocol.registerSchemesAsPrivileged([
@@ -27,42 +34,126 @@ const BIN_DIR = path.join(os.homedir(), '.local', 'bin')
 const YTDLP = path.join(BIN_DIR, 'yt-dlp')
 const LOG_FILE = path.join(os.homedir(), '.config', 'gmd-gui', 'gmd.log')
 /** ما يقبلُ `run-command` تشغيلَه، لا غير. */
-const ALLOWED_BINS = new Set([YTDLP, 'ffmpeg', 'wget', 'aria2c'])
+const ALLOWED_BINS = new Set([YTDLP, 'ffmpeg'])
 // فحوصُ `test/smoke.js` تختبرُ منطقَ المتتابعةِ والإلغاءِ بـ`sh` — في شجرةِ التطويرِ
 // وبمتغيّرٍ صريحٍ وحدَهما، فالحزمةُ المبنيّةُ لا تقبلُه مهما كانت البيئة.
 if (!app.isPackaged && process.env.GMD_TEST_ALLOW_SH === '1') ALLOWED_BINS.add('sh')
 
 let mainWindow
 
-/**
- * المهامُّ الجارية، لكلٍّ معرِّفٌ يُولِّده المُصيِّر قبل الطلب.
- *
- * كان الحال مقبضاً واحداً (`activeChild`) وعَلَمَ إلغاءٍ واحداً على مستوى الوحدة،
- * فطلبٌ ثانٍ أثناء الأوّل يدهسه: يُصفّر إلغاءه، ويسرق مقبضه، فيقتل `cancel-command`
- * آخرَ ما بدأ لا ما قصده المستخدم. والأحداث لا تحمل إلّا العنوان فلا يُميَّز خرجُ
- * مهمّةٍ من أختها. وبالمعرِّف صار لكلّ مهمّةٍ مقبضُها وإلغاؤها ومسارُ خرجها.
- *
- * القيمة: `{ child, cancelled, title }`.
- */
-const jobs = new Map()
+const ICON = isDev
+  ? path.join(__dirname, '../public/gmd-icon.png')
+  : path.join(process.resourcesPath, 'app.asar.unpacked', 'public', 'gmd-icon.png')
+const inData = name => path.join(app.getPath('userData'), name)
 
-/** يمنع نافذة السؤال من الظهور مرّتين حين نُغلق النافذة بأنفسنا بعد الموافقة. */
-let closeConfirmed = false
+const prefs = createPrefs(inData('prefs.json'))
+const dirs = createDirs({
+  dbFile: inData('dirs.json'),
+  downloads: (isDev && process.env.GMD_TEST_DOWNLOADS) || app.getPath('downloads'),
+  log: m => log(m),
+})
 
-/** يقتل عمليّة مهمّةٍ ويَسِمها ملغاةً؛ تُستعمل للإلغاء وللإغلاق. */
-function killJob(job) {
-  if (!job) return false
-  job.cancelled = true
-  const child = job.child
-  if (!child) return true
-  // الإشارةُ لمجموعةِ العمليّةِ كلِّها لا لها وحدَها: yt-dlp يُطلِقُ ffmpeg للدمجِ
-  // والاقتصاص، وقتلُ الأبِ وحدَه كانَ يتركُ ffmpeg يتيماً يكتبُ على القرص.
-  const signal = sig => {
-    try { process.kill(-child.pid, sig) } catch { try { child.kill(sig) } catch {} }
+/** `true` بعدَ أن يطلبَ المستخدمُ الإنهاء: قبلَها إغلاقُ النافذةِ إخفاءٌ لا خروج. */
+let quitting = false
+
+/** حدثٌ إلى النوافذِ كلِّها: الكبيرةُ والمصغَّراتُ تقرأُ الحالةَ نفسَها. */
+function broadcast(channel, data) {
+  if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send(channel, data)
+  minis.each(w => w.webContents.send(channel, data))
+}
+
+const runner = createRunner({
+  ytdlp: YTDLP,
+  allowed: ALLOWED_BINS,
+  settings: () => prefs.read(),
+  dirs,
+  log: m => log(m),
+  workDb: inData('work-dirs.json'),
+  canRead: f => pickedFiles.has(f),
+  onFiles: (files, { url, direct }) => {
+    remember(files)
+    if (direct) registerFiles(files, url)
+  },
+  emit: (channel, data) => {
+    // الخرجُ النصّيُّ لا يُبَثُّ لكلِّ نافذة: يُطلَبُ بـ`job-output` حينَ يُراد
+    if (channel === 'command-output' || channel === 'command-done') return
+    broadcast(channel, data)
+    if (channel === 'job-opened') { if (prefs.read().mini) openMini(data.jobId); return }
+    if (channel !== 'job-state') return
+    const was = lastStatus.get(data.jobId)
+    if (was !== data.status) {
+      lastStatus.set(data.jobId, data.status)
+      tray.update(runner.active())
+      if (['done', 'failed', 'cancelled'].includes(data.status)) { lastStatus.delete(data.jobId); if (was) jobEnded(data) }
+    }
+  },
+})
+const lastStatus = new Map()
+
+/** نافذةُ المهمّةِ ترتفعُ عندَ اكتمالِها، ومن أغلقَها يأتيه إشعار. */
+function jobEnded(job) {
+  if (job.status === 'cancelled') { minis.close(job.jobId); return }
+  if (quitting) return
+  if (minis.has(job.jobId)) { if (prefs.read().raiseOnDone) minis.raise(job.jobId, false); return }
+  if (mainWindow?.isVisible() && mainWindow.isFocused()) return
+  notify(job.status === 'done' ? t('اكتمل', 'Finished') : t('فشل', 'Failed'), job.title, () => {
+    if (job.kind !== 'local' && prefs.read().mini) openMini(job.jobId)
+    else showMain('tasks')
+  })
+}
+
+function notify(title, body, onClick) {
+  if (!Notification.isSupported()) return
+  const n = new Notification({ title, body, icon: ICON })
+  if (onClick) n.on('click', onClick)
+  n.show()
+}
+
+function loadPage(win, query = '') {
+  if (isDev) win.loadURL('http://localhost:5173/' + query)
+  else win.loadURL('app://localhost/index.html' + query)
+}
+
+const minis = createMinis({
+  preload: path.join(__dirname, 'preload.js'), icon: ICON, load: loadPage, harden: win => harden(win),
+  title: key => runner.get(key)?.title || 'GMD',
+})
+const openMini = id => runner.get(id) && minis.open(id, '?mini=' + encodeURIComponent(id))
+
+/** يُظهِرُ النافذةَ الكبيرة، وفي شاشةٍ بعينِها إن طُلِبت. */
+function showMain(view) {
+  if (!mainWindow || mainWindow.isDestroyed()) createWindow()
+  raise(mainWindow)
+  if (view) mainWindow.webContents.send('navigate', view)
+}
+
+const tray = createTray({
+  icon: ICON, t: (a, b) => t(a, b),
+  onOpen: () => showMain(),
+  onToggle: () => (mainWindow?.isVisible() && mainWindow.isFocused() ? mainWindow.hide() : showMain()),
+  onTasks: id => (id && prefs.read().mini ? openMini(id) : showMain('tasks')),
+  onStopAll: () => runner.killAll(),
+  onQuit: () => requestQuit(),
+})
+
+/** الإنهاءُ الفعليّ. وتنزيلٌ جارٍ يُسأَلُ عنه: ما نزلَ يبقى ويُستأنَفُ عندَ إعادةِ المحاولة. */
+function requestQuit() {
+  const n = runner.active().length
+  if (n && !quitting) {
+    const opts = {
+      type: 'question',
+      buttons: [t('ابقَ', 'Stay'), t('أنهِ', 'Quit')],
+      defaultId: 0, cancelId: 0,
+      title: t('مهامُّ جارية', 'Tasks running'),
+      message: t(`المهامُّ الجارية: ${n}`, `Running tasks: ${n}`),
+      detail: t('الإنهاءُ يوقفُها. وما نزلَ يُحفَظ، فإعادةُ المحاولةِ من السجلِّ تُكمِلُه.',
+        'Quitting stops them. What was downloaded is kept, so retrying from the history resumes it.'),
+    }
+    const parent = mainWindow?.isVisible() ? mainWindow : null
+    if ((parent ? dialog.showMessageBoxSync(parent, opts) : dialog.showMessageBoxSync(opts)) !== 1) return
   }
-  signal('SIGTERM')
-  setTimeout(() => signal('SIGKILL'), 2000).unref?.()
-  return true
+  quitting = true
+  app.quit()
 }
 
 /**
@@ -104,96 +195,91 @@ function log(msg) {
 }
 
 async function showDialog(fn) {
-  if (mainWindow) {
-    mainWindow.moveTop()
-    mainWindow.focus()
-  }
-  const result = await fn()
-  if (mainWindow) {
-    mainWindow.moveTop()
-    mainWindow.focus()
-  }
+  // نافذةٌ مخفيّةٌ في الشريطِ لا تُظهَرُ لأجلِ حوار: طلبُ المتصفّحِ يسألُ عن مجلَّدٍ لا غير
+  const visible = mainWindow && !mainWindow.isDestroyed() && mainWindow.isVisible()
+  const front = () => { if (visible && !mainWindow.isDestroyed()) { mainWindow.moveTop(); mainWindow.focus() } }
+  front()
+  const result = await fn(visible ? mainWindow : undefined)
+  front()
   return result
 }
 
-function createWindow() {
+/**
+ * النافذةُ لا تغادرُ واجهتَها ولا تفتحُ نوافذَ: ملفٌّ يُسحَبُ إليها كانَ يُستبدَلُ
+ * بالواجهةِ فيرثُ `electronAPI` كلَّه، ورابطٌ بنقرةٍ وسطى كانَ يفتحُ نافذةَ
+ * Electron بالصلاحيّاتِ نفسِها. والروابطُ الخارجيّةُ تُسلَّمُ للمتصفّح.
+ */
+function harden(win) {
+  win.webContents.on('will-navigate', e => e.preventDefault())
+  win.webContents.setWindowOpenHandler(({ url }) => {
+    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    return { action: 'deny' }
+  })
+  // Native right-click context menu for editable fields
+  win.webContents.on('context-menu', (event, params) => {
+    if (!params.isEditable && !params.selectionText) return
+    const ar = appLanguage === 'ar'
+    Menu.buildFromTemplate([
+      { label: ar ? 'قص'          : 'Cut',        role: 'cut',       enabled: params.editFlags.canCut },
+      { label: ar ? 'نسخ'         : 'Copy',       role: 'copy',      enabled: params.editFlags.canCopy },
+      { label: ar ? 'لصق'         : 'Paste',      role: 'paste',     enabled: params.editFlags.canPaste },
+      { type: 'separator' },
+      { label: ar ? 'تحديد الكل'  : 'Select All', role: 'selectAll' },
+    ]).popup({ window: win })
+  })
+}
+
+function createWindow({ hidden = false } = {}) {
+  rendererReady = false
   mainWindow = new BrowserWindow({
     width: 1100,
     height: 750,
     minWidth: 900,
     minHeight: 600,
     title: `GMD v${app.getVersion()}`,
-    icon: isDev
-      ? path.join(__dirname, '../public/gmd-icon.png')
-      : path.join(process.resourcesPath, 'app.asar.unpacked', 'public', 'gmd-icon.png'),
+    icon: ICON,
     show: false,
     frame: false,
     titleBarStyle: 'hidden',
     webPreferences: {
       nodeIntegration: false,
       contextIsolation: true,
-      preload: path.join(__dirname, 'preload.js')
+      preload: path.join(__dirname, 'preload.js'),
+      // تبقى مخفيّةً في الشريطِ وتستقبلُ طلباتِ المتصفّح
+      backgroundThrottling: false,
     }
   })
+  loadPage(mainWindow)
+  if (isDev && !process.env.GMD_USER_DATA) mainWindow.webContents.openDevTools()
+  if (!hidden) mainWindow.once('ready-to-show', () => mainWindow.show())
+  harden(mainWindow)
 
-  if (isDev) {
-    mainWindow.loadURL('http://localhost:5173')
-    mainWindow.webContents.openDevTools()
-  } else {
-    mainWindow.loadURL('app://localhost/index.html')
-  }
-
-  mainWindow.once('ready-to-show', () => mainWindow.show())
-
-  // النافذةُ لا تغادرُ واجهتَها ولا تفتحُ نوافذَ: ملفٌّ يُسحَبُ إليها كانَ يُستبدَلُ
-  // بالواجهةِ فيرثُ `electronAPI` كلَّه، ورابطٌ بنقرةٍ وسطى كانَ يفتحُ نافذةَ
-  // Electron بالصلاحيّاتِ نفسِها. والروابطُ الخارجيّةُ تُسلَّمُ للمتصفّح.
-  mainWindow.webContents.on('will-navigate', e => e.preventDefault())
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
-    return { action: 'deny' }
-  })
-
-  // إغلاق النافذة وتنزيلٌ جارٍ يقتل العمليّة الابنة فيضيع ما نزل. وخلافاً لنسخة
-  // الهاتف لا خدمة تُكمل هنا، فالسؤال قبل الإغلاق هو كلّ ما يمنع الضياع.
+  // الإغلاقُ إخفاءٌ إلى الشريطِ لا خروج. وبلا شريطٍ يعرضُ الأيقونةَ لا تُخفى النافذةُ
+  // — فلا سبيلَ إلى إرجاعِها — بل يُسأَلُ ويُخرَج.
   mainWindow.on('close', event => {
-    if (jobs.size === 0 || closeConfirmed) return
+    if (quitting) return
     event.preventDefault()
-    const { response } = { response: dialog.showMessageBoxSync(mainWindow, {
-      type: 'question',
-      buttons: [t('ابقَ', 'Stay'), t('أغلق وألغِ التنزيل', 'Close and cancel')],
-      defaultId: 0,
-      cancelId: 0,
-      title: t('تنزيلٌ جارٍ', 'Download in progress'),
-      message: jobs.size > 1
-        ? t(`هناك ${jobs.size} مهامّ جارية الآن.`, `${jobs.size} jobs are running.`)
-        : t('هناك تنزيلٌ جارٍ الآن.', 'A download is running.'),
-      detail: t(
-        'إغلاق النافذة يُلغيه وما نزل يُهمَل. أتغلق؟',
-        'Closing the window cancels it and discards what has been downloaded. Close anyway?',
-      ),
-    }) }
-    if (response === 1) {
-      closeConfirmed = true
-      jobs.forEach(killJob)
-      mainWindow.close()
+    if (prefs.read().closeToTray && tray.ok() && trayVisible) {
+      mainWindow.hide()
+      if (!prefs.read().trayHint) {
+        prefs.write({ trayHint: true })
+        notify(t('GMD يعملُ في الشريط', 'GMD is in the tray'),
+          t('افتحْه أو أنهِه من أيقونتِه.', 'Open or quit it from its icon.'), () => showMain())
+      }
+      return
     }
-  })
-
-  // Native right-click context menu for editable fields
-  mainWindow.webContents.on('context-menu', (event, params) => {
-    if (!params.isEditable && !params.selectionText) return
-    const ar = appLanguage === 'ar'
-    const menu = Menu.buildFromTemplate([
-      { label: ar ? 'قص'          : 'Cut',        role: 'cut',       enabled: params.editFlags.canCut },
-      { label: ar ? 'نسخ'         : 'Copy',       role: 'copy',      enabled: params.editFlags.canCopy },
-      { label: ar ? 'لصق'         : 'Paste',      role: 'paste',     enabled: params.editFlags.canPaste },
-      { type: 'separator' },
-      { label: ar ? 'تحديد الكل'  : 'Select All', role: 'selectAll' },
-    ])
-    menu.popup({ window: mainWindow })
+    requestQuit()
   })
 }
+
+/** ما وصلَ من المتصفّحِ قبلَ أن تجهزَ الواجهةُ ينتظرُها. */
+let rendererReady = false
+const inbox = []
+function deliver(request) {
+  if (rendererReady && mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('browser-add', request)
+  else inbox.push(request)
+}
+ipcMain.handle('renderer-ready', () => { rendererReady = true; return inbox.splice(0) })
 
 // Register 'app://' protocol before window creation to bypass ASAR file:// restriction in Electron v28+
 // With standard: true, URLs are parsed as app://hostname/pathname — use 'localhost' as host
@@ -272,23 +358,152 @@ app.whenReady().then(() => {
     return serveFile(requested, request.headers.get('range'))
   })
 
-  createWindow()
+  start()
+})
+
+/**
+ * نسخةٌ واحدةٌ لا غير: من أغلقَ النافذةَ إلى الشريطِ ثمّ نقرَ أيقونةَ البرنامجِ يريدُ
+ * نافذتَه لا برنامجاً ثانياً يتنازعُ معه السجلَّ والمنفذ. والفحوصُ معزولةٌ ببياناتِها.
+ */
+if (!app.requestSingleInstanceLock()) { quitting = true; app.exit(0) }
+app.on('second-instance', () => { if (app.isReady()) showMain() })
+
+let trayVisible = false
+async function start() {
+  // روابطُ `gmd://` تُظهِرُ النافذةَ لا غير: صفحةٌ تستدعيها لا تبدأُ تنزيلاً
+  if (app.isPackaged) app.setAsDefaultProtocolClient('gmd')
+  trayVisible = await trayHost()
+  tray.start()
+  createWindow({ hidden: process.argv.includes('--hidden') && trayVisible })
+  allowRoot(dirs.base)
+  runner.sweep()
+  setInterval(async () => { trayVisible = await trayHost(); tray.update(runner.active()) }, 60000)
+  try { installExtensionFiles() } catch (e) { log(`extension files: ${e.message}`) }
+  await bridge.start()
+  if (!process.env.GMD_USER_DATA) browsers.start()
+}
+
+// ── المتصفّحات ───────────────────────────────────────────────────────────────
+const EXT_DIR = path.join(isDev && process.env.GMD_USER_DATA ? app.getPath('userData')
+  : path.join(os.homedir(), '.local', 'share', 'gmd'), 'browser-extension')
+
+/** المتصفّحُ لا يقرأُ ما داخلَ `app.asar`، فتُنسَخُ الإضافةُ إلى مجلَّدٍ ثابتٍ مع كلِّ إصدار. */
+function installExtensionFiles() {
+  const src = path.join(__dirname, '..', 'extension', 'build')
+  if (!fs.existsSync(src)) return
+  const copy = (from, to) => {
+    if (fs.statSync(from).isDirectory()) {
+      fs.mkdirSync(to, { recursive: true })
+      for (const n of fs.readdirSync(from)) copy(path.join(from, n), path.join(to, n))
+    } else {
+      const data = fs.readFileSync(from)
+      if (!fs.existsSync(to) || !fs.readFileSync(to).equals(data)) fs.writeFileSync(to, data)
+    }
+  }
+  copy(src, EXT_DIR)
+}
+const extensionFile = family => {
+  const signed = path.join(EXT_DIR, 'gmd-firefox-signed.xpi')
+  if (family === 'chromium') return { path: path.join(EXT_DIR, 'chromium'), signed: false }
+  return fs.existsSync(signed) ? { path: signed, signed: true } : { path: path.join(EXT_DIR, 'gmd-firefox.xpi'), signed: false }
+}
+
+const browsers = createBrowsers({
+  enabled: () => prefs.read().browserWatch,
+  ignored: () => prefs.read().browserIgnore,
+  onMissing: b => openSetup(b.key),
+})
+const openSetup = key => minis.open('setup:' + key, '?setup=' + encodeURIComponent(key), { width: 520, height: 470 })
+
+const bridge = createBridge({
+  chromeId: extensionId.chrome, version: app.getVersion(), log: m => log(m),
+  ports: isDev && process.env.GMD_BRIDGE_PORT ? [+process.env.GMD_BRIDGE_PORT] : undefined,
+  onHello: port => {
+    const key = browsers.hello(port)
+    if (key) { minis.get('setup:' + key)?.webContents.send('browser-connected', key) }
+    broadcast('browsers-changed', null)
+  },
+  onAdd: deliver,
+  onInfo: url => mediaInfo(url),
+  onShow: () => showMain(),
+})
+
+ipcMain.handle('browsers-list', () => browsers.list())
+ipcMain.handle('browser-setup', (event, key) => { if (browsers.list().some(b => b.key === key)) openSetup(key) })
+ipcMain.handle('browser-info', (event, key) => {
+  const b = browsers.list().find(x => x.key === key)
+  return b ? { ...b, file: extensionFile(b.family) } : null
+})
+ipcMain.handle('browser-open', (event, key, what) => {
+  const b = browsers.list().find(x => x.key === key)
+  if (!b) return false
+  const file = extensionFile(b.family)
+  return browsers.open(key, what === 'install' && file.signed ? file.path : undefined)
+})
+ipcMain.handle('browser-ignore', (event, key, on) => {
+  const list = prefs.read().browserIgnore.filter(k => k !== key)
+  prefs.write({ browserIgnore: on ? [...list, String(key)] : list })
+})
+ipcMain.handle('extension-folder', () => { shell.openPath(EXT_DIR); return EXT_DIR })
+
+// ── إعداداتٌ ومجلَّدات ───────────────────────────────────────────────────────
+ipcMain.handle('prefs-get', () => prefs.read())
+ipcMain.handle('prefs-set', (event, patch) => {
+  const next = prefs.write(patch)
+  runner.setParallel(next.parallel)
+  if (patch && 'autostart' in patch) setAutostart(next.autostart)
+  broadcast('prefs-changed', next)
+  return next
+})
+
+/** ما يُكتَبُ في ملفّاتِ سطحِ المكتب: مسارُ AppImage نفسِه لا نقطةُ تركيبِه التي تزولُ بإغلاقِه. */
+const launcher = () => `"${(process.env.APPIMAGE || process.execPath).replace(/(["\\`$])/g, '\\$1')}"`
+
+function setAutostart(on) {
+  const file = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'autostart', 'gmd.desktop')
+  try {
+    if (!on) { fs.rmSync(file, { force: true }); return }
+    ensureDir(path.dirname(file))
+    fs.writeFileSync(file, `[Desktop Entry]\nType=Application\nName=GMD\nExec=${launcher()} --hidden\nIcon=gmd\nX-GNOME-Autostart-enabled=true\n`)
+  } catch (e) { log(`autostart: ${e.message}`) }
+}
+
+ipcMain.handle('dirs-list', () => dirs.all())
+ipcMain.handle('dirs-migrate', (event, old) => dirs.migrate(old))
+ipcMain.handle('dir-type', (event, name) => typeOf(name))
+/** المجلَّدُ الجديدُ من نافذةِ الاختيارِ وحدَها: `allowRoot` سجّلَه عندَ اختيارِه. */
+ipcMain.handle('dirs-set', (event, type, dir) => {
+  if (!TYPES.includes(type)) return dirs.all()
+  if (dir && !isAllowedRoot(path.resolve(String(dir)), loadRoots() || [])) return dirs.all()
+  dirs.set(type, dir || null)
+  broadcast('dirs-changed', dirs.all())
+  return dirs.all()
 })
 
 // ما بقيَ يعملُ عندَ الخروجِ — من أيِّ طريق، تحديثاً كانَ أو إزالة — يُقتَلُ بمجموعتِه
-app.on('before-quit', () => { jobs.forEach(killJob) })
+app.on('before-quit', () => {
+  quitting = true
+  runner.killAll(true)
+  minis.closeAll()
+  browsers.stop()
+  bridge.stop()
+})
 
 app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') app.quit()
 })
 
 // ── Window controls ──────────────────────────────────────────────────────────
-ipcMain.handle('minimize', () => mainWindow?.minimize())
-ipcMain.handle('maximize', () => {
-  if (mainWindow?.isMaximized()) mainWindow.unmaximize()
-  else mainWindow?.maximize()
+const senderWindow = event => BrowserWindow.fromWebContents(event.sender)
+ipcMain.handle('minimize', event => senderWindow(event)?.minimize())
+ipcMain.handle('maximize', event => {
+  const w = senderWindow(event)
+  if (w?.isMaximized()) w.unmaximize()
+  else w?.maximize()
 })
-ipcMain.handle('close', () => mainWindow?.close())
+ipcMain.handle('close', event => { senderWindow(event)?.close() })
+ipcMain.handle('quit', () => requestQuit())
+ipcMain.handle('show-main', (event, view) => showMain(view))
 
 // ── Open external link ───────────────────────────────────────────────────────
 ipcMain.handle('open-external', (event, url) => {
@@ -301,10 +516,10 @@ ipcMain.handle('open-external', (event, url) => {
 })
 
 // ── File / folder dialogs ────────────────────────────────────────────────────
-ipcMain.handle('select-folder', async () => {
-  return showDialog(() => dialog.showOpenDialog(mainWindow, {
+ipcMain.handle('select-folder', async (event, start) => {
+  return showDialog(parent => dialog.showOpenDialog(...(parent ? [parent] : []), {
     properties: ['openDirectory'],
-    defaultPath: path.join(os.homedir(), 'Downloads')
+    defaultPath: start && path.isAbsolute(String(start)) && fs.existsSync(String(start)) ? String(start) : app.getPath('downloads')
   })).then(result => {
     if (result.canceled) return null
     allowRoot(result.filePaths[0])
@@ -313,7 +528,7 @@ ipcMain.handle('select-folder', async () => {
 })
 
 ipcMain.handle('select-file', async () => {
-  return showDialog(() => dialog.showOpenDialog(mainWindow, {
+  return showDialog(parent => dialog.showOpenDialog(...(parent ? [parent] : []), {
     properties: ['openFile'],
     filters: [
       {
@@ -328,7 +543,7 @@ ipcMain.handle('select-file', async () => {
 })
 
 ipcMain.handle('select-multiple-files', async () => {
-  return showDialog(() => dialog.showOpenDialog(mainWindow, {
+  return showDialog(parent => dialog.showOpenDialog(...(parent ? [parent] : []), {
     properties: ['openFile', 'multiSelections'],
     filters: [
       {
@@ -367,7 +582,6 @@ ipcMain.handle('get-tool-version', async (event, tool) =>
     const cmds = {
       'yt-dlp': [YTDLP,   ['--version']],
       'wget':   ['wget',   ['--version']],
-      'aria2c': ['aria2c', ['--version']],
       'ffmpeg': ['ffmpeg', ['-version']],
     }
     const entry = cmds[tool]
@@ -392,9 +606,9 @@ ipcMain.handle('detect-package-manager', async () => {
 
 // ── Install tool via package manager ─────────────────────────────────────────
 ipcMain.handle('install-tool', async (event, { tool, pm }) => {
-  const ALLOWED = ['wget', 'aria2c', 'ffmpeg']
+  const ALLOWED = ['wget', 'ffmpeg']
   if (!ALLOWED.includes(tool)) return { success: false, error: 'unsupported-tool' }
-  const pkgName = tool === 'aria2c' ? 'aria2' : tool
+  const pkgName = tool
 
   const RECIPES = {
     apt:    ['apt',    ['install', '-y', pkgName]],
@@ -460,118 +674,74 @@ ipcMain.handle('update-ytdlp', async () =>
   })
 )
 
-// ── Run jobs (streaming, sequential) ─────────────────────────────────────────
-// jobs: [{ bin, args, outFile? }]
+// ── المهامّ ──────────────────────────────────────────────────────────────────
+// jobs: [{ bin, args, outFile? } | { op: 'fetch' | 'finish', … }] — انظر `runner.js`.
 // Arguments are passed as an argv array and NEVER through a shell, so a URL or a
 // file path containing $(...), backticks or quotes is data, not code.
-// Success is decided by exit code (plus the existence of outFile when given) —
-// never by grepping the output for the word "error", which yt-dlp and ffmpeg
-// both print on recoverable warnings.
-/**
- * ينفّذ مهامَّ متتابعةً تحت معرِّفٍ واحد، ويبثُّ خرجها موسوماً بذلك المعرِّف.
- *
- * [jobId] يُولِّده المُصيِّر قبل الطلب لأنّ الخرج يبدأ بالوصول قبل أن يعود ردُّ
- * هذا النداء — فلو وَلَّدَه main لما عرف المُصيِّر لمن يُنسَب أوّلُ سطر. ومهمّتان
- * بمعرِّفٍ واحد لا تجتمعان: الثانية تُرَدُّ فوراً بدل أن تدهس الأولى.
- */
-ipcMain.handle('run-command', async (event, { jobs: list0, title, jobId }) => {
-  const list = Array.isArray(list0) ? list0.filter(j => j && j.bin) : []
-  const id = String(jobId || `job-${Date.now()}`)
-  if (!list.length) return { success: false, output: '', code: null, cancelled: false, jobId: id }
-  if (jobs.has(id)) {
-    return { success: false, output: '[gmd] a job with this id is already running\n',
-             code: null, cancelled: false, jobId: id }
+ipcMain.handle('run-command', (event, opts) => {
+  const list = (Array.isArray(opts?.jobs) ? opts.jobs : []).filter(Boolean).map(j => ({
+    ...j, ...(j.bin === 'yt-dlp' ? { bin: YTDLP } : {}),
+  }))
+  // مجلَّدُ الحفظِ مسارٌ مطلَق: النسبيُّ يُحسَبُ من مجلَّدِ تشغيلِ البرنامج
+  if (list.some(j => j.dest && !path.isAbsolute(String(j.dest)))) {
+    return { success: false, output: '[gmd] bad folder\n', code: null, cancelled: false, files: [] }
   }
+  return runner.run({ ...opts, jobs: list })
+})
 
-  const job = { child: null, cancelled: false, title }
-  jobs.set(id, job)
+/** بلا معرِّفٍ تُلغى كلُّ المهامّ؛ والعَلَمُ يوقفُ أيضاً ما لم يبدأ من المتتابعة. */
+ipcMain.handle('cancel-command', (event, jobId) => (jobId ? runner.kill(jobId) : runner.killAll()))
+ipcMain.handle('running-jobs', () => runner.active().map(j => ({ jobId: j.jobId, title: j.title })))
+ipcMain.handle('jobs-list', () => runner.list())
+ipcMain.handle('jobs-clear', (event, id) => { runner.clear(id); broadcast('jobs-cleared', id || null) })
+ipcMain.handle('job-output', (event, id) => runner.output(id))
+/** الإعادةُ في النافذةِ الكبيرة: عندَها خطواتُ المهمّةِ وسجلُّها، ولو طُلِبت من مصغَّرة. */
+ipcMain.handle('job-retry', (event, id) => {
+  const job = runner.get(id)
+  if (!job || !mainWindow || mainWindow.isDestroyed()) return
+  mainWindow.webContents.send('job-retry', { jobId: job.jobId, url: job.url, kind: job.kind })
+  minis.close(job.jobId)
+})
+ipcMain.handle('mini-open', (event, id) => { openMini(String(id)) })
 
-  let output = ''
-  let lastCode = 0
-  let failed = false
-
-  const send = (data, type, jobIndex) => {
-    output += data
-    mainWindow?.webContents.send('command-output', {
-      jobId: id, title, data, type, jobIndex: jobIndex + 1, jobCount: list.length
-    })
-  }
-
-  try {
-    for (let i = 0; i < list.length; i++) {
-      if (job.cancelled) break
-      const { bin, args, outFile } = list[i]
-      // المُصيِّرُ لا يُشغِّلُ إلّا أدواتِنا: نداءٌ يقبلُ أيَّ برنامجٍ بابٌ مفتوحٌ لكلِّ
-      // من وصلَ إلى الصفحة — صفحةٌ سُحِبت إلى النافذةِ أو ثغرةٌ في محرِّكِ العرض.
-      if (!ALLOWED_BINS.has(bin)) {
-        send(`[gmd] refused to run: ${bin}\n`, 'stderr', i)
-        failed = true
-        break
-      }
-      const argv = Array.isArray(args) ? args.map(String) : []
-      log(`Running ${id} [${i + 1}/${list.length}]: ${bin} ${JSON.stringify(argv)}`)
-
-      lastCode = await new Promise(resolve => {
-        let settled = false
-        const finish = code => {
-          if (settled) return
-          settled = true
-          job.child = null
-          resolve(code)
-        }
-        let child
-        try {
-          // `detached` يجعلُها رأسَ مجموعةٍ فيُقتَلُ معها ما تُطلِقُه — انظر `killJob`
-          child = spawn(bin, argv, { detached: true })
-        } catch (e) {
-          send(`[gmd] ${e.message}\n`, 'stderr', i)
-          finish(127)
-          return
-        }
-        job.child = child
-        child.stdout.on('data', d => send(d.toString(), 'stdout', i))
-        child.stderr.on('data', d => send(d.toString(), 'stderr', i))
-        child.on('error', e => { send(`[gmd] ${e.message}\n`, 'stderr', i); finish(127) })
-        child.on('close', code => finish(code))
-      })
-
-      // null / SIGINT / SIGTERM mean the user cancelled, not that the job failed
-      if (job.cancelled || lastCode === null || lastCode === 130 || lastCode === 143) {
-        job.cancelled = true
-        break
-      }
-      if (lastCode !== 0) { failed = true; break }
-      if (outFile && !fs.existsSync(outFile)) {
-        send(`[gmd] expected output file was not created: ${outFile}\n`, 'stderr', i)
-        failed = true
-        break
-      }
+// ── مشاركةُ ملفّ ─────────────────────────────────────────────────────────────
+//
+// لا ورقةَ مشاركةٍ في غنو/لينكس، فيُعرَضُ ما في الجهازِ فعلاً: الحافظةُ (تُلصَقُ في
+// تطبيقِ المحادثة)، والبريدُ، والبلوتوث، وKDE Connect إلى الهاتف.
+const which = bin => new Promise(resolve => execFile('which', [bin], (e, out) => resolve(e ? null : out.trim())))
+ipcMain.handle('share-targets', async () => {
+  const out = [{ id: 'copy' }]
+  if (await which('xdg-email')) out.push({ id: 'email' })
+  if (await which('bluetooth-sendto') || await which('blueman-sendto')) out.push({ id: 'bluetooth' })
+  if (await which('kdeconnect-cli')) {
+    const list = await new Promise(r => execFile('kdeconnect-cli', ['-a', '--id-name-only'], { timeout: 5000 }, (e, o) => r(e ? '' : o)))
+    for (const l of list.split('\n')) {
+      const m = /^(\S+)\s+(.+)$/.exec(l.trim())
+      if (m) out.push({ id: 'kdeconnect:' + m[1], name: m[2] })
     }
-  } finally {
-    jobs.delete(id)
   }
-
-  const cancelled = job.cancelled
-  const success = !cancelled && !failed
-  mainWindow?.webContents.send('command-done', { jobId: id, title, success, output, cancelled })
-  return { success, output, code: lastCode, cancelled, jobId: id }
+  return out
 })
-
-// ── Cancel a running command ─────────────────────────────────────────────────
-/**
- * [jobId] المهمّة المقصودة. وبلا معرِّفٍ تُلغى كلُّ المهامّ — وهو ما يفعله زرُّ
- * «أوقف الكلّ». والعَلَمُ يوقف أيضاً ما لم يبدأ من مهامّ المتتابعة.
- */
-ipcMain.handle('cancel-command', async (event, jobId) => {
-  if (jobId) return killJob(jobs.get(String(jobId)))
-  if (jobs.size === 0) return false
-  jobs.forEach(killJob)
-  return true
+ipcMain.handle('share-file', async (event, filePath, how) => {
+  const file = path.resolve(String(filePath || ''))
+  if (!pickedFiles.has(file) || !fs.existsSync(file)) return false
+  const go = (bin, args) => new Promise(resolve => {
+    const c = spawn(bin, args, { detached: true, stdio: 'ignore' })
+    c.on('error', () => resolve(false)); c.on('spawn', () => { c.unref(); resolve(true) })
+  })
+  if (how === 'copy') { clipboard.writeBuffer('text/uri-list', Buffer.from(pathToFileURL(file) + '\r\n')); return true }
+  if (how === 'email') return go('xdg-email', ['--attach', file])
+  if (how === 'bluetooth') return (await which('bluetooth-sendto')) ? go('bluetooth-sendto', [file]) : go('blueman-sendto', [file])
+  const dev = /^kdeconnect:([\w-]+)$/.exec(String(how))
+  return dev ? go('kdeconnect-cli', ['-d', dev[1], '--share', file]) : false
 })
-
-/** ما يجري الآن، ليستعيد المُصيِّر حالته بعد إعادة تحميل الواجهة. */
-ipcMain.handle('running-jobs', async () =>
-  Array.from(jobs.entries()).map(([id, j]) => ({ jobId: id, title: j.title })))
+/** يُسحَبُ الملفُّ من النافذةِ إلى أيِّ تطبيق. */
+ipcMain.on('drag-file', (event, filePath) => {
+  const file = path.resolve(String(filePath || ''))
+  if (pickedFiles.has(file) && fs.existsSync(file)) {
+    event.sender.startDrag({ file, icon: nativeImage.createFromPath(ICON).resize({ width: 64, height: 64 }) })
+  }
+})
 
 ipcMain.handle('check-playlist', async (event, url) =>
   new Promise(resolve => {
@@ -609,22 +779,6 @@ ipcMain.handle('share-package', async () => {
   }
   await shell.openExternal('https://github.com/SalehGNUTUX/GMD/releases/latest')
   return { kind: 'releases' }
-})
-
-// ── ملفُّ العملِ المؤقّتُ للاقتصاص ────────────────────────────────────────────
-//
-// المسلكُ الثاني للاقتصاصِ يُنزّلُ المادّةَ كاملةً ثمّ يقتصُّها، فيبقى الكاملُ
-// على القرصِ ولا حاجةَ إليه. والحذفُ مقصورٌ على ما أنشأناه نحن: اسمٌ ببادئتِنا
-// ولاحقةِ وسائطٍ معروفة، وإلّا صارَ النداءُ ممحاةً لأيِّ مسارٍ يُرسَلُ إليه.
-const CLIP_TEMP_PREFIX = 'gmd-clip-'
-
-ipcMain.handle('delete-temp', async (event, filePath) => {
-  const target = path.resolve(String(filePath || ''))
-  const name = path.basename(target)
-  if (!name.startsWith(CLIP_TEMP_PREFIX)) return false
-  const ext = path.extname(name).toLowerCase()
-  if (!VIDEO_EXT.has(ext) && !AUDIO_EXT.has(ext)) return false
-  try { fs.unlinkSync(target); return true } catch (e) { return false }
 })
 
 // ── المعرض: ما في مجلَّدَي الحفظ ──────────────────────────────────────────────
@@ -689,6 +843,7 @@ function scanDir(dir, folder, out, depth) {
     const full = path.join(dir, entry.name)
     if (entry.isDirectory()) {
       // المجلَّدُ الحاضنُ هو القائمة: يُمرَّرُ اسمُه هو لا اسمُ جدِّه
+      if (entry.name.startsWith('.gmd-')) continue   // مجلَّدُ عملِ تنزيلٍ جارٍ
       if (depth > 0) scanDir(full, entry.name, out, depth - 1)
       continue
     }
@@ -721,7 +876,11 @@ ipcMain.handle('gallery-list', async (event, roots) => {
     for (const r of [].concat(roots || [])) if (r) allowRoot(r)
     allowed = loadRoots() || []
   }
-  for (const root of [].concat(roots || [])) {
+  // مجلَّدا الفيديو والصوتِ الافتراضيّانِ من عندِنا لا من المُصيِّر
+  const own = [dirs.get('video'), dirs.get('audio')]
+  own.forEach(allowRoot)
+  allowed = loadRoots() || []
+  for (const root of [...own, ...[].concat(roots || [])]) {
     if (!root) continue
     const resolved = path.resolve(String(root))
     if (tooBroad(resolved) || !isAllowedRoot(resolved, allowed)) {
@@ -822,21 +981,12 @@ ipcMain.handle('gallery-open', async (event, filePath) => {
 
 // ── قسمُ الملفّات: ما نُزِّلَ برابطٍ مباشر ────────────────────────────────────
 //
-// المعرضُ للمرئيِّ والصوتيِّ وحدَهما، وما يُنزَّلُ برابطٍ مباشرٍ قد يكونُ أيَّ
-// شيء — مستنداً أو أرشيفاً أو حزمة. ولا يُقرَأُ مجلَّدُ الحفظِ كلُّه كما يفعلُ
-// المعرض: مجلَّدُ التنزيلاتِ عندَ أكثرِ الناسِ هو `~/Downloads` نفسُه، فيصيرُ
-// القسمُ مستكشفاً لكلِّ ما فيه. بل يُكتَبُ **سجلٌّ بما أنتجَه التنزيلُ فعلاً**:
-// صورةٌ لمجلَّدِ الحفظِ قبلَ البدء، ثمّ يُقارَنُ بها بعدَ النجاح، فما جدَّ أو تغيّرَ
-// هو الملفّ. واسمُ الملفِّ لا يُعرَفُ قبلَ التنزيل — يقرّرُه الخادمُ بإعادةِ توجيهٍ
-// أو بترويسةِ `Content-Disposition` — فالمقارنةُ هي الطريقُ الوحيدُ الصادق.
+// المعرضُ للمرئيِّ والصوتيِّ وحدَهما، وما يُنزَّلُ برابطٍ مباشرٍ قد يكونُ أيَّ شيء.
+// والمصدرُ **سجلٌّ بما أنتجَه التنزيلُ فعلاً** يكتبُه المشغّلُ لا قراءةُ مجلَّد.
 //
 // والسجلُّ في عمليّةِ main لا في `localStorage`: ما فيه يصيرُ مقروءاً لـ`media://`
 // وقابلاً للحذف، فلو كتبَه المُصيِّرُ لأمكنَ أن يُدسَّ فيه أيُّ مسار.
 const FILES_DB = () => path.join(app.getPath('userData'), 'direct-files.json')
-/** ما يتركُه أداتا التنزيلِ أثناءَ العمل ولا يُعدُّ ملفّاً منزَّلاً. */
-const PARTIAL_EXT = new Set(['.aria2', '.part', '.tmp', '.crdownload'])
-const fileSnapshots = new Map()
-
 function loadFilesDb() {
   try {
     const raw = JSON.parse(fs.readFileSync(FILES_DB(), 'utf8'))
@@ -853,51 +1003,12 @@ function saveFilesDb(list) {
   } catch (e) { log(`files db write error: ${e.message}`) }
 }
 
-/** ملفّاتُ المستوى الأعلى في المجلَّدِ بحجمِها وزمنِها؛ الأداتانِ لا تكتبانِ أعمق. */
-function snapshotDir(dir) {
-  const map = new Map()
-  let entries
-  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch (e) { return map }
-  for (const entry of entries) {
-    if (!entry.isFile()) continue
-    try {
-      const st = fs.statSync(path.join(dir, entry.name))
-      map.set(entry.name, `${st.size}:${Math.floor(st.mtimeMs)}`)
-    } catch (e) {}
-  }
-  return map
-}
-
-ipcMain.handle('files-begin', async (event, dir) => {
-  const target = path.resolve(String(dir || ''))
-  // المجلَّدُ الافتراضيُّ `~/Downloads/GMD` قد لا يكونُ موجوداً في أوّلِ تنزيل
-  try { ensureDir(target); if (!fs.statSync(target).isDirectory()) return null } catch (e) { return null }
-  const token = `${Date.now()}-${Math.random().toString(36).slice(2, 9)}`
-  fileSnapshots.set(token, { dir: target, before: snapshotDir(target) })
-  return token
-})
-
-/** يُختَمُ التنزيلُ: ما جدَّ في المجلَّدِ يُكتَبُ في السجلّ إن نجح، ويُهمَلُ إن فشل. */
-ipcMain.handle('files-finish', async (event, { token, url, success } = {}) => {
-  const snap = fileSnapshots.get(String(token))
-  fileSnapshots.delete(String(token))
-  if (!snap || !success) return []
-  const after = snapshotDir(snap.dir)
-  const found = []
-  for (const [name, sig] of after) {
-    if (snap.before.get(name) === sig) continue
-    if (PARTIAL_EXT.has(path.extname(name).toLowerCase())) continue
-    // ملفُّ تحكُّمِ aria2c لاسمٍ ما يعني أنّ ذلك الاسمَ لم يكتمل
-    if (after.has(name + '.aria2')) continue
-    found.push(path.join(snap.dir, name))
-  }
-  if (!found.length) return []
+function registerFiles(found, url) {
   const at = Date.now()
   const db = loadFilesDb().filter(e => !found.includes(e.path))
   saveFilesDb([...found.map(p => ({ path: p, url: String(url || ''), at })), ...db])
-  remember(found)
-  return found
-})
+  broadcast('files-changed', null)
+}
 
 /** ما في السجلِّ وما زالَ على القرص؛ والمحذوفُ خارجَ البرنامجِ يسقطُ منه. */
 ipcMain.handle('files-list', async () => {
@@ -967,9 +1078,9 @@ ipcMain.handle('unique-path', async (event, wanted, reserved) => {
 })
 
 // ── Media info (online) ──────────────────────────────────────────────────────
-ipcMain.handle('get-media-info', async (event, url) =>
+const mediaInfo = url =>
   new Promise(resolve => {
-    execFile(YTDLP, ['--dump-json', '--', String(url)], { timeout: 30000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
+    execFile(YTDLP, ['--dump-json', '--no-playlist', '--no-warnings', '--', String(url)], { timeout: 45000, maxBuffer: 32 * 1024 * 1024 }, (error, stdout) => {
       if (error || !stdout) { resolve(null); return }
       try {
         const info = JSON.parse(stdout)
@@ -985,7 +1096,7 @@ ipcMain.handle('get-media-info', async (event, url) =>
       } catch(e) { resolve(null) }
     })
   })
-)
+ipcMain.handle('get-media-info', (event, url) => mediaInfo(url))
 
 // ── File info (local, via ffprobe) ───────────────────────────────────────────
 ipcMain.handle('get-file-info', async (event, filePath) => {
@@ -1049,13 +1160,14 @@ Version=1.0
 Name=GMD
 GenericName=Media Downloader
 Comment=GNU Media Downloader — Download and convert media on GNU/Linux
-Exec=${process.execPath}
+Exec=${launcher()} %U
 Icon=${iconDest}
 Terminal=false
 Type=Application
 Categories=AudioVideo;Network;Utility;
 Keywords=download;video;audio;youtube;convert;media;
 StartupNotify=true
+MimeType=x-scheme-handler/gmd;
 `
   fs.writeFileSync(path.join(desktopDir, 'gmd.desktop'), desktopContent)
   execFile('update-desktop-database', [desktopDir], () => {})   // best effort
@@ -1070,15 +1182,16 @@ ipcMain.handle('uninstall', async () => {
     path.join(os.homedir(), '.local', 'share', 'icons', 'hicolor', '256x256', 'apps', 'gmd.png'),
   ]
   // مهمّةٌ جاريةٌ تستعملُ yt-dlp الذي سيُحذَف: تُوقَفُ أوّلاً لا تُترَكُ يتيمة
-  jobs.forEach(killJob)
-  closeConfirmed = true
+  quitting = true
+  runner.killAll()
+  setAutostart(false)
   toRemove.forEach(f => { try { fs.unlinkSync(f) } catch(e) {} })
   app.quit()
   return true
 })
 
 // ── Language sync (for native context menu) ───────────────────────────────────
-ipcMain.on('set-language', (event, lang) => { appLanguage = String(lang || 'ar'); languageSynced = true })
+ipcMain.on('set-language', (event, lang) => { appLanguage = String(lang || 'ar'); languageSynced = true; tray.update(runner.active()) })
 
 // ── App self-update ──────────────────────────────────────────────────────────
 ipcMain.handle('update-check', async (event, opts) => {

@@ -8,3 +8,6 @@ app/test/fixtures/
 
 # بطاقة AppStream مولَّدة من قالبها وقت البناء
 app/packaging/org.gnutux.gmd.metainfo.xml
+
+# إضافةُ المتصفّح مبنيّةٌ من extension/src
+app/extension/build/

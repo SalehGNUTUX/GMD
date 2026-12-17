@@ -1,19 +1,21 @@
 import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { Link, Folder, Film, Loader2 } from 'lucide-react'
+import { Link, Film, Loader2 } from 'lucide-react'
 import UrlInput from './UrlInput'
 import PlaylistCard from './PlaylistCard'
 import InfoCard from './InfoCard'
-import JobProgress from './JobProgress'
+import { JobList } from './JobCard'
+import SavePath from './SavePath'
+import ShrinkPicker, { shrinkOf, shrinkValid } from './ShrinkPicker'
 import ConfirmDialog from './ConfirmDialog'
-import { qualities, containers, videoFormatArgs } from '../quality'
-import { clipArgs, clipValid, parseClock } from '../clip'
-import { fallbackPlan, videoExt } from '../clipFallback'
+import { qualities, containers } from '../quality'
+import { clipValid, parseClock } from '../clip'
 import { previousSuccess } from '../history'
 import ClipRange from './ClipRange'
 import { useAutoInfo } from '../autoInfo'
-import { readSettings } from '../settings'
+import { useDirs } from '../hooks'
+import { videoStep, nameFromUrl } from '../requests'
 
 /**
  * تنزيلُ فيديو.
@@ -23,97 +25,41 @@ import { readSettings } from '../settings'
  * أخرى ثمّ العودة. ولكلِّ قسمٍ حالتُه، فرابطُ الصوتِ لا يظهرُ هنا وتنزيلٌ هنا لا
  * يمنعُ تنزيلاً هناك.
  */
-function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, patch, job, onCancel }) {
+function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, patch, jobs }) {
   const { t } = useTranslation()
   const [checking, setChecking] = useState(false)
   /** رابطٌ سبقَ تنزيلُه بنجاح؛ يُسأَلُ صاحبُه قبلَ أن يُنزَّلَ ثانيةً. */
   const [askAgain, setAskAgain] = useState(null)
-  const running = !!job
+  const dirs = useDirs()
 
-  const { url, savePath, quality, container, playlist, selected, clipOn, clipFrom, clipTo,
+  const { url, savePath, shrink, quality, container, playlist, selected, clipOn, clipFrom, clipTo,
           info, infoLoading, infoError } = section
 
   // الرابطُ يُسأَلُ عنه من تلقائِه بعدَ لصقِه، فيرى المستخدمُ ما سيُنزّلُه — أو
-  // عناصرَ قائمتِه — قبلَ أن ينقرَ شيئاً. ولا يُسأَلُ والتنزيلُ جارٍ: إنفاقُ شبكةٍ
-  // على رابطٍ يُنزَّلُ الآن.
-  useAutoInfo(url, patch, { disabled: running })
-
-  useEffect(() => {
-    if (savePath) return
-    const s = readSettings()
-    if (s.defaultPaths?.enabled && s.defaultPaths?.video) patch({ savePath: s.defaultPaths.video })
-    else if (s.lastSaveDirs?.video) patch({ savePath: s.lastSaveDirs.video })
-  }, [])
+  // عناصرَ قائمتِه — قبلَ أن ينقرَ شيئاً.
+  useAutoInfo(url, patch)
 
   // رابطٌ أُعيدت محاولته من السجلّ؛ الطابع الزمنيّ يجعل تكرار الرابط نفسه حدثاً جديداً
   useEffect(() => {
     if (retryUrl?.url) patch({ url: retryUrl.url, playlist: null, selected: null })
   }, [retryUrl?.at])
 
-  const chooseFolder = async () => {
-    const folder = await window.electronAPI.selectFolder()
-    if (folder) patch({ savePath: folder })
-  }
-
-  const runDownload = async (playlistItems) => {
-    if (!savePath) { alert(t('errors.noFolder')); return }
-    const homeDir = await window.electronAPI.getHomeDir()
-    const ytdlp = `${homeDir}/.local/bin/yt-dlp`
-    const target = url
-
-    const args = videoFormatArgs(quality, container)
-    if (playlistItems?.length) {
-      // Download specific items: build a comma-separated indices list
-      args.push('--playlist-items', playlistItems.join(','))
-      // ولكلّ قائمة مجلَّدها: كانت مقاطعها تُرمى في المجلَّد المختار مختلطةً بغيرها.
-      // ويكتب yt-dlp اسم القائمة بنفسه، فيُنقّى بـ%(...)s ولا نبنيه نصّاً هنا.
-      args.push('-o', `${savePath}/%(playlist_title,playlist_id|playlist)s/%(playlist_index)02d - %(title)s.%(ext)s`)
-      // عنصر محجوب في قائمة من ثلاثين لا يُهدر التسعة والعشرين
-      args.push('--ignore-errors')
-    } else {
-      args.push(...clipArgs(clipOn, clipFrom, clipTo))
-      args.push('-o', `${savePath}/%(title)s.%(ext)s`)
+  /** تبدأُ المهمّةُ ويفرغُ النموذجُ لرابطٍ آخر: لا يُنتظَرُ تنزيلٌ لبدءِ غيرِه. */
+  const runDownload = (items) => {
+    const dest = savePath || dirs.video.path
+    const common = {
+      url: url.trim(), dest, items, shrink: shrinkOf(shrink),
+      clip: !items?.length && clipOn ? { from: parseClock(clipFrom) ?? 0, to: parseClock(clipTo) } : null,
     }
-    args.push('--', target)
-
-    const s = readSettings()
-    localStorage.setItem('gmd-settings', JSON.stringify({ ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), video: savePath } }))
-
-    const meta = {
-      url: target,
+    handleRunCommand(videoStep({ ...common, quality, container }), (items?.length ? playlist?.title : info?.title) || nameFromUrl(url), dest, {
+      url: url.trim(),
       kind: 'video',
       choice: quality,
       container,
-      title: playlistItems?.length ? (playlist?.title || '') : '',
-      playlist: playlistItems?.length
-        ? { count: playlistItems.length, title: playlist?.title || '' } : null,
-    }
-
-    // اقتصاصٌ مطلوبٌ لمقطعٍ مفرد: للمحاولةِ الأولى بديلٌ إن سقطت، فتُخفى نتيجتُها
-    const section = !playlistItems?.length && clipOn
-      ? { from: parseClock(clipFrom) ?? 0, to: parseClock(clipTo) }
-      : null
-    const canFallback = !!(section && section.to !== null && section.to > section.from)
-
-    const first = await handleRunCommand(
-      { bin: ytdlp, args }, t('video.title'), t('video.downloading'), savePath, meta,
-      { silent: canFallback },
-    )
-    if (!canFallback || first?.success || first?.cancelled) return
-
-    // المسلكُ الثاني: تُنزَّلُ المادّةُ كاملةً ثمّ تُقتَصُّ في الجهاز
-    const ext = videoExt(container)
-    const plan = fallbackPlan({
-      ytdlp, url: target, savePath, from: section.from, to: section.to, ext,
-      title: info?.title, isAudio: false,
-      baseArgs: videoFormatArgs(quality, container),
+      title: items?.length ? (playlist?.title || '') : (info?.title || ''),
+      playlist: items?.length ? { count: items.length, title: playlist?.title || '' } : null,
     })
-    const second = await handleRunCommand(
-      plan.jobs, t('video.title'), t('clip.trimming'), savePath, meta,
-    )
-    // الإلغاءُ كالنجاح: الملفُّ الكاملُ المؤقّتُ لا حاجةَ إليه ولا يُتركُ في مجلَّدِ الحفظ
-    // فيظهرَ في المعرض. ويبقى عندَ فشلِ القصِّ وحدَه، فهو حينَها كلُّ ما نزل.
-    if (second?.success || second?.cancelled) await window.electronAPI.deleteTemp(plan.temp)
+    patch({ url: '', savePath: '', playlist: null, selected: null, clipOn: false, clipFrom: '', clipTo: '', info: null, infoError: null })
   }
 
   /**
@@ -122,7 +68,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
    */
   /** ما يجري فعلاً بعدَ السؤالِ عن التكرار — أو مباشرةً إن لم يسبق تنزيلُه. */
   const proceed = async () => {
-    if (playlist) { await runDownload(selected); return }
+    if (playlist) { runDownload(selected); return }
 
     setChecking(true)
     const info = await window.electronAPI.checkPlaylist(url)
@@ -132,12 +78,11 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
       patch({ playlist: info, selected: info.entries.map(e => e.index) })
       return
     }
-    await runDownload()
+    runDownload()
   }
 
   const handleRun = async () => {
     if (!url.trim()) { alert(t('errors.noUrl')); return }
-    if (!savePath)   { alert(t('errors.noFolder')); return }
 
     // سبقَ لهذا الرابطِ تنزيلٌ ناجح: يُسأَلُ صاحبُه قبلَ أن يُنزَّلَ ثانيةً، فقد
     // يكونُ نسيَ أو أعادَ لصقَ رابطٍ قديمٍ من الحافظة. والمقارنةُ على رابطٍ
@@ -159,7 +104,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
       ? [] : playlist?.entries.map(e => e.index),
   })
 
-  const ready = url.trim() && savePath && clipValid(clipOn, clipFrom, clipTo) &&
+  const ready = url.trim() && dirs && shrinkValid(shrink) && clipValid(clipOn, clipFrom, clipTo) &&
     (!playlist || (selected?.length ?? 0) > 0)
 
   return (
@@ -174,7 +119,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
       <div className="glass-panel p-6 space-y-4">
         <label className="block text-sm font-medium text-dark-300 mb-2">{t('common.url')}</label>
         <UrlInput value={url} onChange={v => patch({ url: v, playlist: null, selected: null })}
-          placeholder={t('common.enterUrl')} icon={Link} disabled={running} />
+          placeholder={t('common.enterUrl')} icon={Link} />
       </div>
 
       {/* بطاقةُ المقطع: تُخفى مع قائمةِ التشغيلِ فلتلك بطاقتُها بعناصرِها */}
@@ -193,7 +138,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
 
       <PlaylistCard
         info={playlist} selected={selected} onToggle={toggle} onToggleAll={toggleAll}
-        current={job?.item || 0} running={running}
+        current={0} running={false}
       />
 
       {!playlist && (
@@ -209,7 +154,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
         <label className="block text-sm font-medium text-dark-300 mb-2">{t('video.quality')}</label>
         <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
           {qualities.map(q => (
-            <button key={q.id} onClick={() => patch({ quality: q.id })} disabled={running}
+            <button key={q.id} onClick={() => patch({ quality: q.id })}
               className={`flex items-center gap-3 p-4 rounded-xl border transition-all disabled:opacity-50 ${
                 quality === q.id ? 'border-gmd-500 bg-gmd-900/30' : 'border-dark-600 bg-dark-800/50 hover:border-dark-500'
               }`}>
@@ -225,7 +170,7 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
         <label className="block text-sm font-medium text-dark-300 pt-2">{t('video.container')}</label>
         <div className="flex flex-wrap gap-2">
           {containers.map(c => (
-            <button key={c.id} onClick={() => patch({ container: c.id })} disabled={running}
+            <button key={c.id} onClick={() => patch({ container: c.id })} title={t(c.label + 'Tip')}
               className={`px-4 py-2 rounded-xl border text-sm transition-all disabled:opacity-50 ${
                 container === c.id ? 'border-gmd-500 bg-gmd-900/30 text-gmd-200'
                                    : 'border-dark-600 bg-dark-800/50 hover:border-dark-500'
@@ -234,25 +179,19 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
             </button>
           ))}
         </div>
+        <p className="text-xs text-dark-400">{t((containers.find(c => c.id === container) || containers[0]).label + 'Tip')}</p>
       </div>
 
       <div className="glass-panel p-6 space-y-4">
-        <label className="block text-sm font-medium text-dark-300 mb-2">{t('common.savePath')}</label>
-        <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Folder className="absolute start-4 top-1/2 -translate-y-1/2 w-5 h-5 text-dark-500 pointer-events-none z-10" />
-            <input type="text" value={savePath} readOnly placeholder={t('common.chooseFolder')} className="input-field ps-12" />
-          </div>
-          <button onClick={chooseFolder} disabled={running}
-            className="btn-secondary whitespace-nowrap disabled:opacity-50">{t('common.chooseFolder')}</button>
-        </div>
+        <label className="block text-sm font-medium text-dark-300" title={t('shrink.tip')}>{t('shrink.title')}</label>
+        <ShrinkPicker optional value={shrink} onChange={v => patch({ shrink: v })} />
       </div>
 
-      {running && <JobProgress job={job} onCancel={onCancel} />}
+      <SavePath type="video" value={savePath} onChange={v => patch({ savePath: v })} />
 
       <div className="flex gap-3 pt-4">
         <button onClick={() => setCurrentView('menu')} className="btn-secondary flex-1">{t('common.back')}</button>
-        <button onClick={handleRun} disabled={checking || running || !ready}
+        <button onClick={handleRun} disabled={checking || !ready}
           className="btn-primary flex-1 flex items-center justify-center gap-2 disabled:opacity-40">
           {checking ? (
             <><Loader2 className="w-4 h-4 animate-spin" />{t('errors.playlistChecking')}</>
@@ -260,6 +199,8 @@ function DownloadVideo({ setCurrentView, handleRunCommand, retryUrl, section, pa
             : t('common.run')}
         </button>
       </div>
+
+      <JobList jobs={jobs} />
     </motion.div>
   )
 }

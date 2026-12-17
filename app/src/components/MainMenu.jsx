@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
   Film, Music, Brain, RefreshCw, Zap, Scissors,
-  Info, Settings, LogOut, ExternalLink, History, Library, AudioLines, FolderDown, Link2
+  Info, Settings, LogOut, ExternalLink, History, Library, AudioLines, FolderDown, Link2, Activity, Minimize2
 } from 'lucide-react'
 
 /**
@@ -23,6 +23,7 @@ const menuGroups = [
     { id: 'files',    icon: Link2,      color: 'from-lime-600 to-green-500',     label: 'menu.direct',          desc: 'descriptions.direct', key: 'direct' },
   ] },
   { title: 'menuGroups.library', items: [
+    { id: 'tasks',    icon: Activity,   color: 'from-rose-600 to-orange-500',    label: 'menu.tasks',           desc: 'descriptions.tasks' },
     { id: 'gallery',  icon: Library,    color: 'from-emerald-600 to-teal-500',   label: 'menu.gallery',         desc: 'descriptions.gallery' },
     { id: 'files',    icon: FolderDown, color: 'from-lime-600 to-green-500',     label: 'menu.files',           desc: 'descriptions.files' },
     { id: 'player',   icon: AudioLines, color: 'from-fuchsia-600 to-purple-500', label: 'menu.player',          desc: 'descriptions.player' },
@@ -30,6 +31,7 @@ const menuGroups = [
   ] },
   { title: 'menuGroups.tools', items: [
     { id: 'convert',  icon: RefreshCw,  color: 'from-blue-600 to-cyan-500',      label: 'menu.convertLocal',    desc: 'descriptions.convertLocal' },
+    { id: 'shrink',   icon: Minimize2,  color: 'from-amber-600 to-yellow-500',   label: 'menu.shrink',          desc: 'descriptions.shrink' },
     { id: 'clip',     icon: Scissors,   color: 'from-teal-600 to-emerald-500',   label: 'menu.clipMedia',       desc: 'descriptions.clipMedia' },
     { id: 'info',     icon: Info,       color: 'from-sky-600 to-blue-500',       label: 'menu.mediaInfo',       desc: 'descriptions.mediaInfo' },
     { id: 'settings', icon: Settings,   color: 'from-gray-600 to-gray-500',      label: 'menu.settings',        desc: 'descriptions.settings' },

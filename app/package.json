@@ -1,6 +1,6 @@
 {
   "name": "gmd-gui",
-  "version": "26.12.1",
+  "version": "26.12.2-beta.1",
   "description": "GNU Media Downloader — Free and open-source media downloader and converter for GNU/Linux",
   "main": "electron/main.js",
   "author": {
@@ -16,15 +16,17 @@
   },
   "scripts": {
     "dev": "vite",
-    "build": "node build-scripts/gen-metainfo.js && vite build",
+    "build": "node build-scripts/gen-metainfo.js && node build-scripts/build-extension.js && vite build",
     "electron:dev": "npm run build && electron .",
     "electron:build": "npm run build && electron-builder",
     "preview": "vite preview",
-    "test": "node test/updater.js && node test/i18n-keys.js && bash test/run.sh",
+    "test": "node test/engine.js && node test/updater.js && node test/i18n-keys.js && bash test/run.sh",
     "test:updater": "node test/updater.js",
     "test:app": "bash test/run.sh",
     "test:download": "node test/download.js",
-    "test:i18n": "node test/i18n-keys.js"
+    "test:i18n": "node test/i18n-keys.js",
+    "test:engine": "node test/engine.js",
+    "test:extension": "node test/extension.js"
   },
   "dependencies": {
     "framer-motion": "^10.16.0",
@@ -58,7 +60,9 @@
       "dist/**/*",
       "electron/**/*",
       "public/**/*",
-      "fonts/**/*"
+      "fonts/**/*",
+      "extension/id.json",
+      "extension/build/**/*"
     ],
     "asarUnpack": [
       "public/gmd-icon.png"
@@ -109,8 +113,7 @@
         "ffmpeg"
       ],
       "recommends": [
-        "wget",
-        "aria2"
+        "wget"
       ],
       "packageCategory": "utils",
       "priority": "optional",
@@ -140,6 +143,14 @@
         "packaging/org.gnutux.gmd.metainfo.xml=/usr/share/metainfo/org.gnutux.gmd.metainfo.xml"
       ]
     },
-    "appImage": {}
+    "appImage": {},
+    "protocols": [
+      {
+        "name": "GMD",
+        "schemes": [
+          "gmd"
+        ]
+      }
+    ]
   }
 }

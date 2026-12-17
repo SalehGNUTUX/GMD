@@ -1,11 +1,13 @@
 import React, { useState, useEffect } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { Folder, FileAudio, Film, RefreshCw, File, Image, Plus, X, Sliders, ChevronDown } from 'lucide-react'
+import { FileAudio, Film, RefreshCw, File, Image, Plus, X, Sliders, ChevronDown } from 'lucide-react'
 import { readSettings } from '../settings'
+import SavePath from './SavePath'
+import { JobList, baseName } from './JobCard'
 
 const videoFormats = [
-  { id: 'mp4',  label: 'MP4',  type: 'video', defaultOpts: '-c:v libx264 -crf 23 -c:a aac -b:a 192k',
+  { id: 'mp4',  label: 'MP4',  type: 'video', defaultOpts: '-c:v libx264 -crf 20 -c:a aac -b:a 160k',
     codecs: { video: ['libx264', 'libx265', 'copy'], audio: ['aac', 'libmp3lame', 'copy'] } },
   { id: 'mkv',  label: 'MKV',  type: 'video', defaultOpts: '-c:v libx264 -crf 23 -c:a aac',
     codecs: { video: ['libx264', 'libx265', 'libvpx-vp9', 'copy'], audio: ['aac', 'libvorbis', 'libopus', 'flac', 'copy'] } },
@@ -49,7 +51,7 @@ function FormatButton({ fmt, selected, onClick }) {
   )
 }
 
-function ConvertLocal({ setCurrentView, handleRunCommand }) {
+function ConvertLocal({ setCurrentView, handleRunCommand, jobs }) {
   const { t } = useTranslation()
   const [multiMode, setMultiMode] = useState(false)
   const [filePath, setFilePath] = useState('')
@@ -63,12 +65,6 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
   useEffect(() => {
     const s = readSettings()
     setAdvancedEnabled(s.advancedEncoding || false)
-    // Default save path
-    if (s.defaultPaths?.enabled && s.defaultPaths?.documents) {
-      setSavePath(s.defaultPaths.documents)
-    } else if (s.lastSaveDirs?.convert) {
-      setSavePath(s.lastSaveDirs.convert)
-    }
   }, [])
 
   const currentFmt = allFormats.find(f => f.id === selectedFormat) || allFormats[0]
@@ -77,7 +73,6 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
     const file = await window.electronAPI.selectFile()
     if (file) {
       setFilePath(file)
-      if (!savePath) setSavePath(file.substring(0, file.lastIndexOf('/')))
     }
   }
 
@@ -85,16 +80,14 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
     const files = await window.electronAPI.selectMultipleFiles()
     if (files?.length) {
       setFileList(files)
-      if (!savePath) setSavePath(files[0].substring(0, files[0].lastIndexOf('/')))
     }
   }
 
   const removeFile = (idx) => setFileList(prev => prev.filter((_, i) => i !== idx))
 
-  const chooseFolder = async () => {
-    const folder = await window.electronAPI.selectFolder()
-    if (folder) setSavePath(folder)
-  }
+  /** بجانبِ الأصلِ ما لم يُختَر غيرُه. */
+  const sources = multiMode ? fileList : (filePath ? [filePath] : [])
+  const dest = savePath || (sources[0] || '').replace(/\/[^/]*$/, '')
 
   // Returns an argv array. Every value here comes from the constant tables above
   // or from a <select> restricted to them — never from free user input.
@@ -113,37 +106,25 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
   // conversion actually produced something instead of trusting the exit code alone.
   // والاسمُ يُطلَبُ خالياً من main: ملفٌّ بالاسمِ نفسِه — أو الأصلُ ذاتُه إن كانَ
   // في المجلَّدِ نفسِه بالصيغةِ نفسِها — لا يُدهَسُ بـ`-y`. و[reserved] لأسماءِ الدفعة.
-  const ffmpegJob = async (input, opts, reserved = []) => {
+  const ffmpegJob = async (input, opts, reserved) => {
+    // ‏MP4 بلا ترميزٍ مخصَّصٍ يمرُّ بمسارِ التوافقِ نفسِه في main: ما طابقَ يُنسَخُ ولا
+    // يُعادُ ترميزُه، وما خالفَ يصيرُ ما تقبلُه كلُّ الأجهزة
+    if (currentFmt.id === 'mp4' && !(advancedEnabled && (videoCodec || audioCodec))) {
+      return { op: 'finish', file: input, dest, want: { compat: true } }
+    }
     const base = input.split('/').pop().replace(/\.[^/.]+$/, '')
-    const outFile = await window.electronAPI.uniquePath(`${savePath}/${base}.${currentFmt.id}`, reserved)
+    const outFile = await window.electronAPI.uniquePath(`${dest}/${base}.${currentFmt.id}`, reserved)
     reserved.push(outFile)
     return { bin: 'ffmpeg', args: ['-i', input, ...opts, '-y', outFile], outFile }
   }
 
-  const rememberDir = () => {
-    const s = readSettings()
-    localStorage.setItem('gmd-settings', JSON.stringify({
-      ...s, lastSaveDirs: { ...(s.lastSaveDirs || {}), convert: savePath }
-    }))
-  }
-
   const handleConvert = async () => {
+    if (!sources.length) { alert(t(multiMode ? 'errors.noFiles' : 'errors.noFile')); return }
     const opts = buildOpts()
-    if (!multiMode) {
-      if (!filePath) { alert(t('errors.noFile')); return }
-      if (!savePath) { alert(t('errors.noFolder')); return }
-      rememberDir()
-      await handleRunCommand(await ffmpegJob(filePath, opts), t('convert.title'), t('convert.converting'), savePath)
-    } else {
-      if (!fileList.length) { alert(t('errors.noFiles')); return }
-      if (!savePath) { alert(t('errors.noFolder')); return }
-      rememberDir()
-      const reserved = []
-      const jobs = []
-      for (const fp of fileList) jobs.push(await ffmpegJob(fp, opts, reserved))
-      await handleRunCommand(jobs,
-        t('convert.title'), t('convert.converting'), savePath)
-    }
+    const reserved = [], steps = []
+    for (const f of sources) steps.push(await ffmpegJob(f, opts, reserved))
+    handleRunCommand(steps, sources.length === 1 ? baseName(sources[0]) : t('convert.title'), dest, { kind: 'local-convert' })
+    setFilePath(''); setFileList([]); setSavePath('')
   }
 
   return (
@@ -297,23 +278,14 @@ function ConvertLocal({ setCurrentView, handleRunCommand }) {
         </div>
       )}
 
-      {/* Save path */}
-      <div className="glass-panel p-6 space-y-4">
-        <label className="block text-sm font-medium text-dark-300">{t('common.savePath')}</label>
-        <div className="flex gap-3">
-          <div className="relative flex-1">
-            <Folder className="absolute left-4 top-1/2 -translate-y-1/2 w-5 h-5 text-dark-500" />
-            <input type="text" value={savePath} readOnly
-              placeholder={t('common.chooseFolder')} className="input-field pl-12" />
-          </div>
-          <button onClick={chooseFolder} className="btn-secondary whitespace-nowrap">{t('common.chooseFolder')}</button>
-        </div>
-      </div>
+      <SavePath value={savePath} fallback={(sources[0] || '').replace(/\/[^/]*$/, '')} onChange={setSavePath} placeholder={t('folder.beside')} />
 
       <div className="flex gap-3 pt-4">
         <button onClick={() => setCurrentView('menu')} className="btn-secondary flex-1">{t('common.back')}</button>
         <button onClick={handleConvert} className="btn-primary flex-1">{t('common.run')}</button>
       </div>
+
+      <JobList jobs={jobs} />
     </motion.div>
   )
 }

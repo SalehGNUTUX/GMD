@@ -60,10 +60,10 @@ export function startHistory(meta) {
 }
 
 /** يُغلق مدخلاً فُتِح عند البدء: نجاحاً أو فشلاً أو إلغاءً. */
-export function finishHistory(id, { ok, error, savePath, cancelled = false }) {
+export function finishHistory(id, { ok, error, savePath, title, cancelled = false }) {
   const list = loadHistory().map(e => (
     e.id === id
-      ? { ...e, status: cancelled ? 'cancelled' : (ok ? 'ok' : 'failed'), ok: !!ok, error, savePath }
+      ? { ...e, status: cancelled ? 'cancelled' : (ok ? 'ok' : 'failed'), ok: !!ok, error, savePath, title: e.title || title || '' }
       : e
   ))
   save(list)
