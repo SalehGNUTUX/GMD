@@ -51,6 +51,13 @@ const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a])
   const base = `http://127.0.0.1:${server.address().port}`
   const get = (p, o = {}) => fetchFile({ url: base + p, dir: path.join(tmp, o.d || 'a'), segments: 8, ...o })
 
+  // ── حزمةُ الإضافةِ الموقَّعة: ما بداخلِها هو ما في المصدرِ الآن ──
+  const build = path.join(__dirname, '..', 'extension', 'build')
+  const crx = fs.readFileSync(path.join(build, 'gmd-chromium.crx'))
+  check('the signed extension matches its source (run sign-crx.js)', crx.subarray(0, 4).toString() === 'Cr24'
+    && crx.subarray(12 + crx.readUInt32LE(8)).equals(fs.readFileSync(path.join(build, 'gmd-chromium.zip'))))
+  check('the store package carries no key', !fs.readFileSync(path.join(build, 'gmd-chrome-store.zip')).equals(fs.readFileSync(path.join(build, 'gmd-chromium.zip'))))
+
   // ── التنزيلُ المقسَّم ──
   const ticks = []
   const r = await get('/file.zip', { onProgress: x => ticks.push(x) })

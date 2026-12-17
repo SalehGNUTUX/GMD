@@ -11,7 +11,9 @@ const path = require('path')
 const { spawn } = require('child_process')
 
 const FIREFOX_ID = 'gmd@gnutux.org'
-const CHROME_ID = require('../extension/id.json').chrome
+const ext = require('../extension/id.json')
+const CHROME_ID = ext.chrome
+const CHROME_IDS = [ext.chrome, ...ext.storeIds]
 
 const C = 'chromium', F = 'firefox'
 const TABLE = [
@@ -69,13 +71,42 @@ function hasExtension(v) {
         if (Array.isArray(list) && list.some(a => a.id === FIREFOX_ID && a.active !== false)) return true
       } else if (e.name === 'Default' || /^Profile /.test(e.name)) {
         for (const f of ['Secure Preferences', 'Preferences']) {
-          const ext = json(path.join(dir, f))?.extensions?.settings?.[CHROME_ID]
-          if (ext && ext.state !== 0 && !(Array.isArray(ext.disable_reasons) && ext.disable_reasons.length)) return true
+          const all = json(path.join(dir, f))?.extensions?.settings
+          for (const id of CHROME_IDS) {
+            const e = all?.[id]
+            // بعدَ الإزالةِ يبقى مدخلٌ فارغ، فلا يُعَدُّ مثبَّتاً إلّا ما له مسار
+            if (e?.path && e.state !== 0 && !(Array.isArray(e.disable_reasons) && e.disable_reasons.length)) return true
+          }
         }
       }
     }
   }
   return false
+}
+
+// ── التثبيتُ بنقرة ───────────────────────────────────────────────────────────
+//
+// كروم على لينكس يقرأُ عندَ بدئِه مجلَّدَ `External Extensions` في ملفِّه، فيُثبِّتُ ما سُجِّلَ
+// فيه من حزمٍ موقَّعةٍ ويُحدِّثُه حينَ يعلو رقمُه، ويُزيلُه حينَ يُمحى التسجيل. ولا يُكتَبُ فيه
+// شيءٌ إلّا بنقرةِ المستخدم. والحزمةُ بجانبِه: متصفّحُ Flatpak لا يرى ما خارجَ مجلَّدِه.
+const slots = v => (v.family === C ? roots(v).filter(r => fs.existsSync(r)).map(r => path.join(r, 'External Extensions')) : [])
+const entry = dir => path.join(dir, CHROME_ID + '.json')
+const registered = v => slots(v).some(d => fs.existsSync(entry(d)))
+function register(v, crx) {
+  let ok = false
+  for (const dir of slots(v)) {
+    try {
+      fs.mkdirSync(dir, { recursive: true })
+      const to = path.join(dir, 'gmd.crx')
+      fs.copyFileSync(crx, to)
+      fs.writeFileSync(entry(dir), JSON.stringify({ external_crx: to, external_version: ext.version }))
+      ok = true
+    } catch {}
+  }
+  return ok
+}
+function unregister(v) {
+  for (const dir of slots(v)) for (const f of [entry(dir), path.join(dir, 'gmd.crx')]) try { fs.rmSync(f, { force: true }) } catch {}
 }
 
 /** ‏`{ مفتاح → [pid] }` لما يعملُ الآن. */
@@ -126,7 +157,7 @@ function ownerOf(port) {
   return null
 }
 
-function createBrowsers({ onMissing = () => {}, ignored = () => [], enabled = () => true, interval = 10000, settle = 15000 }) {
+function createBrowsers({ onMissing = () => {}, ignored = () => [], enabled = () => true, interval = 10000, settle = 15000, crx = '' }) {
   const connected = new Map()     // مفتاح → آخرُ اتّصال
   const seen = new Set()          // ما سُئلَ عنه في تشغيلتِه هذه
   let timer = null
@@ -136,7 +167,7 @@ function createBrowsers({ onMissing = () => {}, ignored = () => [], enabled = ()
     const now = running()
     return VARIANTS.map(v => ({ v, cmd: binaryOf(v) })).filter(x => x.cmd || now.has(x.v.key)).map(({ v }) => ({
       key: v.key, name: v.name + (v.sandbox ? ' (Flatpak)' : ''), family: v.family,
-      running: now.has(v.key), installed: installed(v), ignored: ignored().includes(v.key),
+      running: now.has(v.key), installed: installed(v), registered: registered(v), ignored: ignored().includes(v.key),
     }))
   }
   const tick = () => {
@@ -151,25 +182,40 @@ function createBrowsers({ onMissing = () => {}, ignored = () => [], enabled = ()
       setTimeout(() => {
         const v = VARIANTS.find(x => x.key === key)
         if (enabled() && seen.has(key) && !ignored().includes(key) && !installed(v)) onMissing(list().find(b => b.key === key))
-      }, settle).unref?.()
+      // وما سُجِّلَ يُثبِّتُه المتصفّحُ بعدَ بدئِه، فله مهلةٌ أطول
+      }, registered(VARIANTS.find(x => x.key === key)) ? settle * 4 : settle).unref?.()
     }
   }
   return {
     list, tick,
+    register: key => { const v = VARIANTS.find(x => x.key === key); return !!v && fs.existsSync(crx) && register(v, crx) },
+    unregister: key => { const v = VARIANTS.find(x => x.key === key); if (v) { unregister(v); connected.delete(key) } },
+    unregisterAll: () => VARIANTS.forEach(unregister),
+    /** بعدَ تحديثِ البرنامج: ما سُجِّلَ من قبلُ يأخذُ الحزمةَ الجديدة. */
+    refresh: () => { for (const v of VARIANTS) if (registered(v) && !slots(v).every(d => !fs.existsSync(entry(d)) || json(entry(d))?.external_version === ext.version)) register(v, crx) },
     start: () => { tick(); timer = setInterval(tick, interval) },
     stop: () => clearInterval(timer),
     hello: port => { const key = ownerOf(port); if (key) connected.set(key, Date.now()); return key },
-    /** يفتحُ صفحةَ الإضافاتِ — أو ملفَّ الإضافةِ — في المتصفّحِ نفسِه. */
+    /**
+     * يفتحُ رابطاً أو ملفّاً في المتصفّحِ نفسِه. وصفحاتُ `chrome://` لا تُفتَحُ من خارجِه —
+     * تصيرُ لساناً فارغاً في نافذةٍ جديدة — فيُنسَخُ عنوانُها بدلاً من ذلك (`pageOf`).
+     */
     open: (key, target) => {
       const v = VARIANTS.find(x => x.key === key)
       const cmd = v && binaryOf(v)
-      if (!cmd) return false
-      const url = target || (v.family === F ? 'about:debugging#/runtime/this-firefox'
-        : v.id === 'edge' ? 'edge://extensions' : v.id === 'brave' ? 'brave://extensions' : 'chrome://extensions')
-      spawn(cmd[0], [...cmd.slice(1), url], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
+      if (!cmd || !target) return false
+      spawn(cmd[0], [...cmd.slice(1), target], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
       return true
     },
   }
 }
 
-module.exports = { createBrowsers, VARIANTS, hasExtension, running, CHROME_ID, FIREFOX_ID }
+/** عنوانُ صفحةِ الإضافاتِ كما يُكتَبُ في المتصفّح. */
+function pageOf(key) {
+  const v = VARIANTS.find(x => x.key === key)
+  if (v?.family === F) return 'about:debugging#/runtime/this-firefox'
+  return `${{ edge: 'edge', brave: 'brave', vivaldi: 'vivaldi', opera: 'opera' }[v?.id] || 'chrome'}://extensions`
+}
+const storeLink = key => { const v = VARIANTS.find(x => x.key === key); return ext.storeLinks[v?.id] || ext.storeLinks[v?.family] || '' }
+
+module.exports = { pageOf, storeLink, CHROME_IDS, createBrowsers, VARIANTS, hasExtension, running, CHROME_ID, FIREFOX_ID }

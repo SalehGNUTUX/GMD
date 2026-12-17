@@ -32,7 +32,7 @@ function card({ url, name, meta, page, manifest, audio }) {
   draw()
   const go = el('button', { className: 'main', textContent: t('download'), onclick: async () => {
     go.disabled = true
-    const ok = await ask({ op: 'add', tab, item: { url, page, kind: mode, direct: !page && !manifest, title: page ? name : '', name: '',
+    const ok = await ask({ op: 'add', tab, item: { url, page, kind: mode, direct: !page && !manifest, title: page || manifest ? name : '', name: manifest ? name : '',
       quality: quality.value, container: container.value, format: format.value, shrink: shrink.value, ask: where.checked } })
     go.textContent = ok ? t('sent') : t('failed')
     setTimeout(() => { go.disabled = false; go.textContent = t('download') }, 2500)
@@ -115,8 +115,10 @@ $('capture').onchange = e => ask({ op: 'capture', on: e.target.checked })
 
   const web = /^https?:/.test(tab?.url || '')
   const page = web && card({ url: tab.url, name: tab.title || tab.url, meta: t('thisPage'), page: true })
-  const found = (st?.media || []).slice().reverse().map(m => card({ ...m, name: m.name || m.host,
-    meta: [m.manifest ? t('stream') : size(m.size), m.host].filter(Boolean).join(' · ') }).node)
+  const found = (st?.media || []).slice().reverse().map(m => card({ ...m,
+    // ‏«master.m3u8» ليس اسماً لأحد: للبثِّ عنوانُ صفحتِه
+    name: (m.manifest && tab?.title) || m.name || m.host,
+    meta: [m.manifest ? `${t('stream')} · ${m.name}` : size(m.size), m.host].filter(Boolean).join(' · ') }).node)
   $('media').replaceChildren(...(page ? [page.node] : []), ...found, ...(page || found.length ? [] : [el('p', { className: 'empty', textContent: t('nothing') })]))
   $('nMedia').textContent = found.length ? `(${found.length})` : ''
 
@@ -135,5 +137,7 @@ $('capture').onchange = e => ask({ op: 'capture', on: e.target.checked })
     const info = await ask({ op: 'info', url: tab.url })
     page.info.textContent = info ? [info.duration, info.uploader].filter(x => x && x !== '—').join(' · ') : t('noPageVideo')
     if (info?.title && info.title !== '—') page.title.textContent = info.title
+    // لا مقطعَ في الصفحةِ نفسِها وكُشِفَ غيرُه: ما كُشِفَ أوّلاً
+    else if (!info && found.length) $('media').append(page.node)
   }
 })()

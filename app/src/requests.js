@@ -38,6 +38,12 @@ export const audioStep = ({ url, dest, format, shrink, ...more }) =>
 export const fileStep = ({ url, dest, want, headers, cookies, name }) =>
   ({ op: 'fetch', url, dest: dest || null, want: want || null, headers, cookies, name: name || undefined })
 
+/** قالبُ اسمٍ ثابتٍ لـyt-dlp: بثٌّ اسمُه في موقعِه «master» يُسمّى بعنوانِ صفحتِه. */
+function fixedName(name) {
+  const clean = Array.from(String(name || '').replace(/[/\\\u0000-\u001f]+/g, ' ').replace(/^[.\s-]+/, '').trim()).slice(0, 90).join('')
+  return clean ? clean.replace(/%/g, '%%') + '.%(ext)s' : undefined
+}
+
 /** طلبٌ من إضافةِ المتصفّح (نظّفَه `cleanRequest` في main). */
 export function browserStep(r, dirs, folder) {
   const shrink = r.shrink ? { level: r.shrink } : null
@@ -48,9 +54,10 @@ export function browserStep(r, dirs, folder) {
     const want = r.kind === 'audio' ? { audio: r.format, ...(shrink ? { shrink } : {}) } : videoWant(r.container, shrink)
     return fileStep({ ...common, dest, want, name: r.name })
   }
+  const out = fixedName(r.name)
   return r.kind === 'audio'
-    ? audioStep({ ...common, dest, format: r.format, shrink })
-    : videoStep({ ...common, dest, quality: r.quality, container: r.container, shrink })
+    ? audioStep({ ...common, out, dest, format: r.format, shrink })
+    : videoStep({ ...common, out, dest, quality: r.quality, container: r.container, shrink })
 }
 
 /** اسمٌ يُعرَضُ ريثما يُعرَفُ العنوان. */

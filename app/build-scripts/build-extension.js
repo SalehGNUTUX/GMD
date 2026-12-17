@@ -2,6 +2,8 @@
  * يبني إضافةَ المتصفّحِ من `extension/src` إلى `extension/build`:
  *   chromium/            مجلَّدٌ يُحمَّلُ «غيرَ محزَّم»، ومعه zip للمتجر
  *   firefox/             ومعه `gmd-firefox.xpi`
+ *   gmd-chrome-store.zip لمتاجرِ كروم وإيدج وأوبرا: بلا `key` لأنّها تضعُ مفتاحَها
+ *   gmd-chromium.crx     الموقَّعةُ بمفتاحِنا (`sign-crx.js`)، وهي ما يُثبَّتُ بنقرةٍ من البرنامج
  *   gmd-firefox-signed.xpi  إن وُضِعَت نسخةٌ وقّعَتها موزيلا في `extension/signed/`
  *
  * كروم على MV3، وفايرفوكس على MV2 عمداً: في MV3 عندَه لا تُمنَحُ صلاحيّةُ المواقعِ عندَ
@@ -10,9 +12,9 @@
 const fs = require('fs'), path = require('path'), zlib = require('zlib')
 const root = path.join(__dirname, '..')
 const src = path.join(root, 'extension', 'src'), out = path.join(root, 'extension', 'build')
-// رقمُ الإضافةِ أرقامٌ لا غير، فتُسقَطُ لاحقةُ ما قبلَ الإصدار
-const version = require('../package.json').version.replace(/-.*/, '')
 const id = require('../extension/id.json')
+// للإضافةِ رقمُها: تتبدّلُ حينَ تتبدّلُ هي لا مع كلِّ إصدارٍ للبرنامج، فتبقى حزمُها الموقَّعةُ صالحة
+const version = id.version
 
 const common = {
   name: '__MSG_extName__', description: '__MSG_extDesc__', version, default_locale: 'ar',
@@ -29,7 +31,8 @@ const manifests = {
   firefox: { manifest_version: 2, ...common, permissions: [...perms, ...hosts],
     background: { scripts: ['background.js'], persistent: true }, browser_action: button,
     browser_specific_settings: { gecko: { id: 'gmd@gnutux.org', strict_min_version: '115.0',
-      data_collection_permissions: { required: ['none'] } } } },
+      // ما يخرجُ من المتصفّحِ ولو إلى برنامجٍ على الجهازِ نفسِه يُصرَّحُ به: الرابطُ وكوكيزُ موقعِه
+      data_collection_permissions: { required: ['browsingActivity', 'authenticationInfo'] } } } },
 }
 
 const CRC = new Uint32Array(256).map((_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xedb88320 ^ (n >>> 1) : n >>> 1; return n })
@@ -65,6 +68,16 @@ for (const [name, manifest] of Object.entries(manifests)) {
   fs.writeFileSync(path.join(dir, 'manifest.json'), JSON.stringify(manifest, null, 2))
   zip(dir, path.join(out, name === 'firefox' ? 'gmd-firefox.xpi' : 'gmd-chromium.zip'))
 }
-const signed = path.join(root, 'extension', 'signed', 'gmd-firefox-signed.xpi')
-if (fs.existsSync(signed)) fs.copyFileSync(signed, path.join(out, 'gmd-firefox-signed.xpi'))
+// نسخةُ المتاجر: المجلَّدُ نفسُه ببيانٍ لا مفتاحَ فيه
+const store = path.join(out, 'store')
+fs.cpSync(path.join(out, 'chromium'), store, { recursive: true })
+const { key, ...plain } = manifests.chromium
+fs.writeFileSync(path.join(store, 'manifest.json'), JSON.stringify(plain, null, 2))
+zip(store, path.join(out, 'gmd-chrome-store.zip'))
+fs.rmSync(store, { recursive: true })
+
+for (const name of ['gmd-firefox-signed.xpi', 'gmd-chromium.crx']) {
+  const signed = path.join(root, 'extension', 'signed', name)
+  if (fs.existsSync(signed)) fs.copyFileSync(signed, path.join(out, name))
+}
 console.log(`browser extension ${version} → extension/build`)

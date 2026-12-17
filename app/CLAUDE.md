@@ -132,6 +132,12 @@ Process failed: rpmbuild failed (exit code 1)
   ولا يُقبَلُ من الطلبِ مسارٌ ولا أمر (`cleanRequest`). ومعرِّفُ كروم من `key` في
   `extension/id.json`؛ والمفتاحُ الخاصُّ خارجَ المستودع. وتوضعُ نسخةُ فايرفوكس الموقَّعةُ
   في `extension/signed/gmd-firefox-signed.xpi` فتُعرَضُ للتثبيتِ بنقرة.
+  - **رقمُها في `extension/id.json`** لا في `package.json`. من بدّلَ شيئاً فيها رفعَه، ثمّ
+    `npm run build` و`node build-scripts/sign-crx.js <المفتاح>` وأودعَ `extension/signed/`.
+  - كروم: `register()` في `browsers.js` يضعُ الحزمةَ الموقَّعةَ في `External Extensions` من ملفِّ
+    المتصفّحِ فيُثبِّتُها عندَ بدئِه — بنقرةِ المستخدمِ وحدَها. و`chrome://` لا تُفتَحُ من خارجِه.
+  - بعدَ النشرِ في متجر: معرِّفُه في `storeIds` ورابطُه في `storeLinks` (بمفتاحِ المتصفّحِ أو
+    عائلتِه)، فيُقبَلُ اتّصالُه ويفتحُ «ثبّت» صفحتَه.
 - **نوافذُ الملفّات**: كلُّها تمرُّ بمساعدِ `showDialog()` في `main.js`، وهو يستدعي
   `mainWindow.moveTop()` و`focus()` قبلَها وبعدَها كي تبقى النافذةُ في المقدّمة.
 - **رقمُ الإصدار**: `package.json` مصدرُه الوحيد، يُقرَأُ بـ`app.getVersion()` ويُكشَفُ

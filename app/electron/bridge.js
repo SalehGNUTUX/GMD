@@ -5,7 +5,7 @@
  * خارجِ صندوقِها، والمنفذُ المحلّيُّ يصلُ إليه الجميع.
  *
  * والحمايةُ من ثلاثةِ وجوه: لا يُقبَلُ إلّا ما مصدرُه (`Origin`) إضافةٌ — ولا تستطيعُ
- * صفحةٌ أن تزوّرَه — وفي كروم إضافتُنا بعينِها؛ ولا يُقبَلُ إلّا `Host` محلّيّ فلا يمرُّ
+ * صفحةٌ أن تزوّرَه — وفي كروم إضافتُنا بعينِها (بمفتاحِنا أو من متجرٍ أعطاها معرِّفَه)؛ ولا يُقبَلُ إلّا `Host` محلّيّ فلا يمرُّ
  * عنوانٌ أُعيدَ توجيهُه إلينا؛ ولا يحملُ الطلبُ مساراً على القرصِ ولا أمراً، بل رابطاً
  * وخياراً من قائمة.
  */
@@ -43,8 +43,8 @@ function cleanRequest(b) {
   }
 }
 
-function createBridge({ chromeId, version, onAdd, onInfo, onShow, onHello, log = () => {}, ports = PORTS }) {
-  const allowedOrigin = o => o === `chrome-extension://${chromeId}` || /^moz-extension:\/\/[0-9a-f-]{36}$/i.test(o || '')
+function createBridge({ chromeIds, version, onAdd, onInfo, onShow, onHello, log = () => {}, ports = PORTS }) {
+  const allowedOrigin = o => chromeIds.some(id => o === `chrome-extension://${id}`) || /^moz-extension:\/\/[0-9a-f-]{36}$/i.test(o || '')
 
   const server = http.createServer((req, res) => {
     const reply = (code, body) => {

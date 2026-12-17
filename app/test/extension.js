@@ -31,7 +31,7 @@ const killAll = () => kids.splice(0).forEach(c => { try { process.kill(-c.pid, '
   const page = `http://127.0.0.1:${site.address().port}/`
   const added = []
   let hellos = 0
-  const bridge = createBridge({ chromeId: ids.chrome, version: 'test', onAdd: r => added.push(r), onHello: () => hellos++, onInfo: async () => ({ title: 'Known title', duration: '1:00', uploader: 'U' }) })
+  const bridge = createBridge({ chromeIds: [ids.chrome], version: 'test', onAdd: r => added.push(r), onHello: () => hellos++, onInfo: async () => ({ title: 'Known title', duration: '1:00', uploader: 'U' }) })
   const port = await bridge.start()
   if (!port) { console.log('GMD is running and holds the ports — quit it first'); process.exit(2) }
 
@@ -65,7 +65,7 @@ const killAll = () => kids.splice(0).forEach(c => { try { process.kill(-c.pid, '
       const send = (method, params = {}) => new Promise(r => { wait.set(++n, r); ws.send(JSON.stringify({ id: n, method, params })) })
       return { send, eval: async e => (await send('Runtime.evaluate', { expression: e, awaitPromise: true, returnByValue: true }))?.result?.value }
     }
-    const worker = await until(async () => (await json('/json')).find(t => t.url.startsWith(`chrome-extension://${ids.chrome}/background`)))
+    const worker = await until(async () => (await json('/json')).find(t => t.url.startsWith(`chrome-extension://${ids.chrome}/background`)), 90000)
     check('Chromium: the extension loads under its fixed id', !!worker)
     if (worker) {
       await json('/json/new?' + encodeURIComponent(page), 'PUT'); await sleep(3000)
@@ -80,6 +80,25 @@ const killAll = () => kids.splice(0).forEach(c => { try { process.kill(-c.pid, '
       for (let i = 0; i < 5 && !(await pop.eval(`String(chrome.tabs.query).includes('${tabId}')`)); i++) { await pop.send('Page.reload'); await sleep(2000) }
       await exercise('Chromium', pop.eval)
     }
+    killAll()
+
+    // ── التثبيتُ بنقرة: GMD يُسجِّلُ الحزمةَ والمتصفّحُ يُثبِّتُها عندَ بدئِه ──
+    const key = { 'brave-browser': 'brave', chromium: 'chromium', 'chromium-browser': 'chromium', 'google-chrome': 'chrome' }[chrome]
+    process.env.XDG_CONFIG_HOME = path.join(tmp, 'conf')
+    const { createBrowsers } = require('../electron/browsers')
+    const root = path.join(tmp, 'conf', { brave: 'BraveSoftware/Brave-Browser', chromium: 'chromium', chrome: 'google-chrome' }[key])
+    const bs = createBrowsers({ crx: path.join(BUILD, 'gmd-chromium.crx') })
+    check('nothing is registered for a browser that was never opened', bs.register(key) === false)
+    fs.mkdirSync(root, { recursive: true })
+    check('one click registers the signed package', bs.register(key) === true)
+    const launch = async () => { run(chrome, ['--headless=new', '--remote-debugging-port=9335', `--user-data-dir=${root}`, '--no-first-run', 'about:blank']); await sleep(1000) }
+    const state = () => bs.list().find(b => b.key === key)
+    await launch()
+    check(`${chrome}: it is installed when the browser starts`, !!(await until(() => state()?.installed, 90000)), JSON.stringify(state()))
+    killAll(); await sleep(2000)
+    bs.unregister(key)
+    await launch()
+    check(`${chrome}: and removed after unregistering`, !!(await until(() => !state()?.installed, 60000)))
     killAll()
   } else console.log('SKIP  no Chromium-family browser')
 

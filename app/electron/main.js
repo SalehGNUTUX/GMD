@@ -10,9 +10,8 @@ const { createRunner } = require('./runner')
 const { createDirs, typeOf, TYPES } = require('./dirs')
 const { createPrefs } = require('./prefs')
 const { createMinis, createTray, trayHost, raise } = require('./windows')
-const { createBrowsers } = require('./browsers')
+const { createBrowsers, pageOf, storeLink, CHROME_IDS } = require('./browsers')
 const { createBridge } = require('./bridge')
-const extensionId = require('../extension/id.json')
 
 // Must be called before app is ready
 protocol.registerSchemesAsPrivileged([
@@ -32,7 +31,7 @@ if (isDev && process.env.GMD_USER_DATA) {
 }
 const BIN_DIR = path.join(os.homedir(), '.local', 'bin')
 const YTDLP = path.join(BIN_DIR, 'yt-dlp')
-const LOG_FILE = path.join(os.homedir(), '.config', 'gmd-gui', 'gmd.log')
+const LOG_FILE = path.join((!app.isPackaged && process.env.GMD_USER_DATA) || path.join(os.homedir(), '.config', 'gmd-gui'), 'gmd.log')
 /** ما يقبلُ `run-command` تشغيلَه، لا غير. */
 const ALLOWED_BINS = new Set([YTDLP, 'ffmpeg'])
 // فحوصُ `test/smoke.js` تختبرُ منطقَ المتتابعةِ والإلغاءِ بـ`sh` — في شجرةِ التطويرِ
@@ -382,7 +381,7 @@ async function start() {
   setInterval(async () => { trayVisible = await trayHost(); tray.update(runner.active()) }, 60000)
   try { installExtensionFiles() } catch (e) { log(`extension files: ${e.message}`) }
   await bridge.start()
-  if (!process.env.GMD_USER_DATA) browsers.start()
+  if (!process.env.GMD_USER_DATA) { browsers.refresh(); browsers.start() }
 }
 
 // ── المتصفّحات ───────────────────────────────────────────────────────────────
@@ -411,14 +410,15 @@ const extensionFile = family => {
 }
 
 const browsers = createBrowsers({
+  crx: path.join(EXT_DIR, 'gmd-chromium.crx'),
   enabled: () => prefs.read().browserWatch,
   ignored: () => prefs.read().browserIgnore,
   onMissing: b => openSetup(b.key),
 })
-const openSetup = key => minis.open('setup:' + key, '?setup=' + encodeURIComponent(key), { width: 520, height: 470 })
+const openSetup = key => minis.open('setup:' + key, '?setup=' + encodeURIComponent(key), { width: 540, height: 520 })
 
 const bridge = createBridge({
-  chromeId: extensionId.chrome, version: app.getVersion(), log: m => log(m),
+  chromeIds: CHROME_IDS, version: app.getVersion(), log: m => log(m),
   ports: isDev && process.env.GMD_BRIDGE_PORT ? [+process.env.GMD_BRIDGE_PORT] : undefined,
   onHello: port => {
     const key = browsers.hello(port)
@@ -434,14 +434,20 @@ ipcMain.handle('browsers-list', () => browsers.list())
 ipcMain.handle('browser-setup', (event, key) => { if (browsers.list().some(b => b.key === key)) openSetup(key) })
 ipcMain.handle('browser-info', (event, key) => {
   const b = browsers.list().find(x => x.key === key)
-  return b ? { ...b, file: extensionFile(b.family) } : null
+  return b ? { ...b, file: extensionFile(b.family), page: pageOf(key), store: storeLink(key), oneClick: b.family === 'chromium' } : null
 })
-ipcMain.handle('browser-open', (event, key, what) => {
+/** ‏`{ how }`: متجرٌ فُتِح، أو حزمةٌ موقَّعةٌ فُتِحت، أو سُجِّلت للمتصفّحِ فتُثبَّتُ عندَ فتحِه. */
+ipcMain.handle('browser-install', (event, key) => {
   const b = browsers.list().find(x => x.key === key)
-  if (!b) return false
+  if (!b) return { how: null }
+  if (storeLink(key)) return { how: browsers.open(key, storeLink(key)) ? 'store' : null }
   const file = extensionFile(b.family)
-  return browsers.open(key, what === 'install' && file.signed ? file.path : undefined)
+  const how = b.family === 'chromium' ? (browsers.register(key) ? 'registered' : null)
+    : file.signed && browsers.open(key, file.path) ? 'opened' : null
+  broadcast('browsers-changed', null)
+  return { how }
 })
+ipcMain.handle('browser-remove', (event, key) => { browsers.unregister(String(key)); broadcast('browsers-changed', null) })
 ipcMain.handle('browser-ignore', (event, key, on) => {
   const list = prefs.read().browserIgnore.filter(k => k !== key)
   prefs.write({ browserIgnore: on ? [...list, String(key)] : list })
@@ -1187,6 +1193,7 @@ ipcMain.handle('uninstall', async () => {
   quitting = true
   runner.killAll()
   setAutostart(false)
+  browsers.unregisterAll()
   toRemove.forEach(f => { try { fs.unlinkSync(f) } catch(e) {} })
   app.quit()
   return true

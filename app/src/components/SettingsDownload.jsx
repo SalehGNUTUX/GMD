@@ -75,7 +75,8 @@ export function BrowserSettings({ prefs, setPrefs }) {
       {list.map(b => (
         <div key={b.key} className="flex items-center gap-3 p-3 rounded-xl border border-dark-600 bg-dark-800/50">
           <Puzzle className={`w-5 h-5 ${b.installed ? 'text-emerald-400' : 'text-dark-400'}`} />
-          <span className="flex-1">{b.name}<span className="block text-xs text-dark-400">{t(b.installed ? 'browser.has' : 'browser.hasNot')}</span></span>
+          <span className="flex-1">{b.name}<span className="block text-xs text-dark-400">{t(b.installed ? 'browser.has' : b.registered ? 'browser.pending' : 'browser.hasNot')}</span></span>
+          {b.registered && <button onClick={() => window.electronAPI.browserRemove(b.key)} title={t('browser.removeTip')} className="text-sm py-2 px-3 text-dark-400 hover:text-white">{t('browser.remove')}</button>}
           {b.installed ? <CheckCircle className="w-5 h-5 text-emerald-400" />
             : <button onClick={() => window.electronAPI.browserSetup(b.key)} className="btn-secondary text-sm py-2 px-3">{t('browser.install')}</button>}
         </div>
