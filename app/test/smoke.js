@@ -326,6 +326,13 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   check('a finished download shows its details and actions', told)
   await evalJS(`[...document.querySelectorAll('[data-job]')].find(e => e.innerText.includes('slow1.zip'))?.scrollIntoView()`)
   await shot('details')
+  await evalJS(`document.querySelector('[data-type=archives]')?.click()`)
+  const zips = await waitFor(`(() => { const l = [...document.querySelectorAll('[data-job]')].map(e => e.innerText)
+    return l.length === 2 && l.every(x => x.includes('.zip')) && document.querySelector('[data-type=archives]').innerText.includes('2') })()`, 5000)
+  check('tasks are filtered by file type', zips)
+  await evalJS(`document.querySelector('[data-type]')?.scrollIntoView({ block: 'center' })`)
+  await shot('types')
+  await evalJS(`document.querySelector('[data-type=all]')?.click()`)
   await evalJS(`document.querySelector('[data-side=menu]')?.click()`)
   check('the finished window offers preview-time actions', !!(await until(async () => {
     const p = (await pages()).find(x => /t-slow2/.test(x.url)); if (!p) return false

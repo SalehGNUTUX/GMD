@@ -31,6 +31,20 @@ export function categoryOf(ext) {
   return BY_EXT.get(ext) || 'other'
 }
 
+/**
+ * نوعُ مهمّةٍ في «متابعة المهامّ»: من ملفِّها، وقبلَ نزولِه ممّا طُلِب. وما ينزلُ من موقعٍ
+ * لا يُقرَأُ امتدادُه من عنوانِه: «الحلقة.الأولى» ليست ملفّاً بامتداد.
+ */
+export function typeOfJob(job) {
+  if (job.files?.[0]) return categoryOf(extOf(job.files[0]))
+  if (job.kind === 'audio') return 'audio'
+  if (['video', 'convert', 'extra'].includes(job.kind)) return 'video'
+  let name = ''
+  try { name = new URL(job.url).pathname } catch {}
+  const byUrl = categoryOf(extOf(name))
+  return byUrl !== 'other' ? byUrl : categoryOf(extOf(job.title))
+}
+
 /** ترتيبُ القائمة: [key] تاريخٌ أو حجمٌ أو اسم، و[asc] تصاعديّ. */
 export function sortFiles(list, key, asc) {
   const dir = asc ? 1 : -1
