@@ -28,6 +28,53 @@
   font-display: swap;
 }
 
+:root {
+  --d-950: 10 10 10;
+  --d-900: 18 18 18;
+  --d-800: 30 30 30;
+  --d-700: 42 42 42;
+  --d-600: 54 54 54;
+  --d-500: 82 82 82;
+  --d-400: 115 115 115;
+  --d-300: 163 163 163;
+  --d-200: 212 212 212;
+  --d-100: 245 245 245;
+  --g-900: 26 5 5;
+  --g-800: 45 10 10;
+  --g-700: 69 15 15;
+  --g-600: 92 20 20;
+  --g-500: 122 28 28;
+  --g-400: 168 40 40;
+  --g-300: 214 64 64;
+  --g-200: 232 102 102;
+  --g-100: 245 181 181;
+  --g-50: 252 232 232;
+}
+/* السمةُ الفاتحة: السلّمُ نفسُه معكوساً، فما كانَ أرضيّةً يبقى أرضيّةً وما كانَ نصّاً يبقى نصّاً */
+html[data-theme="light"] {
+  color-scheme: light;
+  --d-950: 244 244 246;
+  --d-900: 255 255 255;
+  --d-800: 238 238 241;
+  --d-700: 224 224 229;
+  --d-600: 202 202 209;
+  --d-500: 146 146 156;
+  --d-400: 98 98 108;
+  --d-300: 72 72 80;
+  --d-200: 46 46 52;
+  --d-100: 24 24 27;
+  --g-900: 253 226 226;
+  --g-800: 250 210 210;
+  --g-700: 232 160 160;
+  --g-600: 153 27 27;
+  --g-500: 185 28 28;
+  --g-400: 200 38 38;
+  --g-300: 176 30 30;
+  --g-200: 140 24 24;
+  --g-100: 112 18 18;
+  --g-50: 80 12 12;
+}
+
 @tailwind base;
 @tailwind components;
 @tailwind utilities;
@@ -123,3 +170,21 @@ html[data-font="ubuntu"] body {
   background-size: 1000px 100%;
   animation: shimmer 2s infinite linear;
 }
+/* ── السمةُ الفاتحة: ما كُتِبَ بلونٍ ثابتٍ للأرضيّةِ الداكنة ─────────────────── */
+html[data-theme="light"] body,
+html[data-theme="light"] .text-white,
+html[data-theme="light"] .hover\:text-white:hover { color: rgb(24 24 27); }
+/* والأبيضُ يبقى أبيضَ على الأزرارِ والمربَّعاتِ الملوَّنة */
+html[data-theme="light"] :is(.btn-primary, .bg-gmd-600, .bg-gmd-500, .bg-red-600, .bg-gradient-to-r, .bg-gradient-to-br, .bg-black),
+html[data-theme="light"] :is(.btn-primary, .bg-gmd-600, .bg-gmd-500, .bg-red-600, .bg-gradient-to-r, .bg-gradient-to-br, .bg-black) .text-white,
+html[data-theme="light"] :is(.btn-primary, .bg-gmd-600).hover\:text-white:hover { color: #fff; }
+html[data-theme="light"] [class*="text-emerald-"], html[data-theme="light"] [class*="text-green-"] { color: #047857; }
+html[data-theme="light"] [class*="text-amber-"] { color: #a14408; }
+html[data-theme="light"] [class*=" text-red-"], html[data-theme="light"] [class^="text-red-"] { color: #b91c1c; }
+html[data-theme="light"] .text-sky-400 { color: #0369a1; }
+html[data-theme="light"] .text-violet-400 { color: #6d28d9; }
+html[data-theme="light"] [class*="bg-red-9"] { background-color: rgb(254 226 226 / 0.8); }
+html[data-theme="light"] [class*="bg-emerald-9"] { background-color: rgb(209 250 229 / 0.8); }
+html[data-theme="light"] [class*="bg-amber-9"] { background-color: rgb(254 243 199 / 0.8); }
+html[data-theme="light"] .btn-primary { --tw-shadow-color: rgb(153 27 27 / 0.15); --tw-shadow: var(--tw-shadow-colored); }
+html[data-theme="light"] .bg-clip-text { color: transparent; }

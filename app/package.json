@@ -1,6 +1,6 @@
 {
   "name": "gmd-gui",
-  "version": "26.12.2",
+  "version": "26.12.3",
   "description": "GNU Media Downloader — Free and open-source media downloader and converter for GNU/Linux",
   "main": "electron/main.js",
   "author": {
@@ -20,7 +20,7 @@
     "electron:dev": "npm run build && electron .",
     "electron:build": "npm run build && electron-builder",
     "preview": "vite preview",
-    "test": "node test/engine.js && node test/updater.js && node test/i18n-keys.js && bash test/run.sh",
+    "test": "node test/engine.js && node test/tools.js && node test/updater.js && node test/i18n-keys.js && bash test/run.sh",
     "test:updater": "node test/updater.js",
     "test:app": "bash test/run.sh",
     "test:download": "node test/download.js",

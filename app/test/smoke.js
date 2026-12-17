@@ -262,7 +262,47 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   const onlyStopped = await evalJS(`JSON.stringify([...document.querySelectorAll('[data-job]')].map(e => e.dataset.status).filter(s => s === 'running' || s === 'done'))`)
   check('the stopped filter shows stopped tasks only', onlyStopped.value === '[]', onlyStopped.value)
   await evalJS(`window.electronAPI.cancelCommand('tk-live')`)
+  // التحديدُ المتعدِّدُ وحذفُ المحدَّدِ وحدَه
+  await evalJS(`document.querySelector('[data-group=all]').click()`); await pause(500)
+  await evalJS(`document.querySelector('[data-select]').click()`); await pause(300)
+  await evalJS(`['tk-ok', 'tk-bad'].forEach(i => document.querySelector('[data-job=' + i + ']').closest('[role=checkbox]').click())`); await pause(300)
+  await shot('select')
+  await evalJS(`document.querySelector('[data-remove]').click()`)
+  const left = await waitFor(`!document.querySelector('[data-job=tk-ok]') && !document.querySelector('[data-job=tk-bad]') && !!document.querySelector('[data-job=tk-live]')`)
+  check('selected tasks are removed and the others stay', left)
   await evalJS(`document.querySelector('[data-back]')?.click()`); await pause(800)
+
+  // 6.96 السمةُ واللغةُ من أعلى النافذة
+  const lum = `(() => { const c = getComputedStyle(document.querySelector('header')).backgroundColor.match(/[\\d.]+/g).map(Number); return (c[0] + c[1] + c[2]) / 3 })()`
+  await evalJS(`document.querySelector('[data-theme-toggle]').click()`); await pause(600)
+  check('the light theme is one click away', (await evalJS(`document.documentElement.dataset.theme`)).value === 'light' && (await evalJS(lum)).value > 200)
+  for (const view of ['menu', 'video', 'extra', 'settings', 'tasks', 'files']) {
+    await evalJS(`document.querySelector('[data-side=${view}]')?.click()`); await pause(900); await shot('light-' + view)
+  }
+  const langNow = (await evalJS(`document.documentElement.lang`)).value
+  await evalJS(`document.querySelector('[data-lang-toggle]').click()`); await pause(500)
+  const langThen = (await evalJS(`document.documentElement.lang`)).value
+  check('the language is one click away', langNow !== langThen && ['ar', 'en'].includes(langThen), `${langNow} → ${langThen}`)
+  await evalJS(`document.querySelector('[data-lang-toggle]').click()`)
+  await evalJS(`document.querySelector('[data-theme-toggle]').click()`); await pause(200)
+  await evalJS(`document.querySelector('[data-theme-toggle]').click()`); await pause(400)
+  check('and back to dark', (await evalJS(`document.documentElement.dataset.theme`)).value === 'dark' && (await evalJS(lum)).value < 60)
+
+  // 6.97 العنوانُ والوصف: في «خيارات إضافيّة» بلا مجلَّدِ حفظ
+  await evalJS(`document.querySelector('[data-side=extra]').click()`); await pause(900)
+  await evalJS(`document.querySelector('[data-extra=TEXT]').click()`); await pause(300)
+  check('title and description is an extra option', (await evalJS(`/جلب|Fetch/.test(document.querySelector('[data-run]').innerText)`)).value === true)
+  const noText = await evalJS(`window.electronAPI.getMediaText('file:///etc/passwd')`)
+  check('it refuses what is not a web link', noText.value?.ok === false)
+  if (process.env.GMD_TEST_LIVE) {
+    await typeUrl(process.env.GMD_TEST_LIVE); await pause(300)
+    await evalJS(`document.querySelector('[data-run]').click()`)
+    for (let i = 0; i < 20 && !(await waitFor(`!!document.querySelector('[data-media-text]')`, 5000)); i++);
+    await evalJS(`document.querySelector('[data-media-text]')?.scrollIntoView()`); await pause(300); await shot('text')
+    const live = await evalJS(`document.querySelector('[data-media-text]')?.innerText`)
+    check('a real link returns its title and description', (live.value || '').length > 60, String(live.value).slice(0, 80))
+  }
+  await evalJS(`document.querySelector('[data-side=menu]').click()`); await pause(800)
 
   // 7. media:// only serves files the user picked
   const denied = await evalJS(`fetch('media:///etc/passwd').then(r=>'status:'+r.status).catch(e=>'blocked')`)

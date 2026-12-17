@@ -10,7 +10,7 @@ import {
 import UpdateManager from './UpdateManager'
 import { readSettings } from '../settings'
 import { usePrefs } from '../hooks'
-import { BrowserSettings, DownloadSettings, FolderSettings } from './SettingsDownload'
+import { Toggle, BrowserSettings, DownloadSettings, FolderSettings } from './SettingsDownload'
 
 const REPO_URL = 'https://github.com/SalehGNUTUX/GMD'
 const WEBSITE_URL = 'https://salehgnutux.github.io/GMD'
@@ -166,11 +166,14 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
     i18n.changeLanguage(newLang)
   }
 
+  const [toolSaid, setToolSaid] = useState('')
   const handleUpdateYtdlp = async () => {
     setLoading('ytdlp')
+    setToolSaid('')
     const res = await window.electronAPI.updateYtdlp()
     if (res.success) {
       setYtdlpInstalled(true)
+      setToolSaid(t(`tools.${res.how}`))
       await fetchVersions(['yt-dlp'])
     } else {
       alert(t('common.failed') + ': ' + res.error)
@@ -343,8 +346,10 @@ function SettingsView({ setCurrentView, setYtdlpInstalled, setFfmpegInstalled })
                 {toolVersions['yt-dlp'] && (
                   <div className="text-xs text-gmd-400 mt-1 font-mono">v{toolVersions['yt-dlp']}</div>
                 )}
+                {toolSaid && <div className="text-xs text-emerald-400 mt-1">{toolSaid}</div>}
               </div>
             </motion.button>
+            {prefs && <Toggle on={prefs.autoTools} label={t('prefs.autoTools')} tip={t('prefs.autoToolsTip')} onChange={v => setPrefs({ autoTools: v })} />}
 
             {/* Detect PM */}
             <button
