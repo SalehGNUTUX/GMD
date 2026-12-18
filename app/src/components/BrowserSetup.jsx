@@ -80,8 +80,9 @@ export default function BrowserSetup({ id }) {
             )}
             {manual && (
               <ol className="mt-2 space-y-2 list-decimal ps-5 text-dark-100">
-                <li>{t('browser.goTo')}<CopyLine text={b.page} /></li>
-                {(fox ? ['fx2'] : ['cr2', 'cr3']).map(s => <li key={s}>{t(`browser.${s}`)}</li>)}
+                {/* الموقَّعةُ تُثبَّتُ من صفحةِ الإضافاتِ فتبقى، وغيرُها مؤقّتةٌ من صفحةِ التصحيح */}
+                <li>{t('browser.goTo')}<CopyLine text={fox && b.file.signed ? 'about:addons' : b.page} /></li>
+                {(fox ? [b.file.signed ? 'fxs2' : 'fx2'] : ['cr2', 'cr3']).map(s => <li key={s}>{t(`browser.${s}`)}</li>)}
                 <li>{t(fox ? 'browser.fx3' : 'browser.cr4')}
                   <CopyLine text={b.file.path}>
                     <button onClick={() => window.electronAPI.extensionFolder()} title={t('common.openFolder')} aria-label={t('common.openFolder')} className="btn-secondary p-2"><FolderOpen className="w-4 h-4" /></button>
