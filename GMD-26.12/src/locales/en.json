@@ -625,6 +625,7 @@
     "cr3": "Click “Load unpacked”",
     "cr4": "Choose this folder",
     "fx2": "Choose “This Firefox”, then click “Load Temporary Add-on”",
+    "fxs2": "Click the gear icon, then “Install Add-on From File…”",
     "fx3": "Choose this file",
     "fxNote": "It is removed when the browser closes: Firefox only keeps add-ons signed by Mozilla, and the signed build is not out yet.",
     "install": "Install",
