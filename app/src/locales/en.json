@@ -501,6 +501,8 @@
     "item": "Item",
     "ready": "Done",
     "dismissed": "Removed from the list: {{n}} — files are kept",
+    "restore": "Restore removed ({{n}})",
+    "restoreTip": "Brings back what was last removed from the list, while GMD stays open",
     "undo": "Undo",
     "file": "File",
     "files": "{{n}} files",

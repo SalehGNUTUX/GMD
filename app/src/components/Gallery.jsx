@@ -251,6 +251,12 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
     )
   }
 
+  /** قائمةُ فيديو كلُّها في المشغّل، من حيثُ توقّفَ صاحبُها. */
+  const watchAll = entries => {
+    const files = entries.map(e => e.path)
+    setWatch({ file: files[0], files, pick: null })
+  }
+
   const FolderCard = ({ name, entries, isAudio, onOpen, onRename, onDelete }) => (
     <div className="glass-panel p-3 flex items-center gap-3 cursor-pointer hover:bg-dark-700/60"
          onClick={onOpen}>
@@ -265,9 +271,9 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
           {entries.length > 0 && ' - ' + formatSize(entries.reduce((a, e) => a + e.size, 0))}
         </div>
       </div>
-      {isAudio && entries.length > 0 && (
-        <button title={t('gallery.playAll')}
-          onClick={e => { e.stopPropagation(); play(entries, 0) }}
+      {entries.length > 0 && (
+        <button title={t('gallery.playAll')} data-play-all
+          onClick={e => { e.stopPropagation(); isAudio ? play(entries, 0) : watchAll(entries) }}
           className="p-1.5 rounded-lg text-gmd-400 hover:bg-dark-700 flex-shrink-0">
           <PlayCircle className="w-5 h-5" />
         </button>
