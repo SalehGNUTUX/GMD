@@ -1,6 +1,6 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Activity, XCircle, Trash2, Loader2, CheckCircle, PauseCircle, Layers, Film, Music, FileText, Archive, Image, Package, File, ListChecks, Check, X } from 'lucide-react'
+import { Activity, XCircle, Trash2, Loader2, CheckCircle, PauseCircle, Layers, Film, Music, FileText, Archive, Image, Package, File, ListChecks, Check, X, Undo2 } from 'lucide-react'
 import JobCard from './JobCard'
 import { countJobs, groupOf, isLive } from '../hooks'
 import { CATEGORIES, typeOfJob } from '../fileKinds'
@@ -21,6 +21,9 @@ export default function Tasks({ jobs: everything, setCurrentView }) {
   const [type, setType] = useState('all')
   /** المختارُ للحذف، و`null` خارجَ وضعِ التحديد. والجاري لا يُحذَفُ بل يُلغى. */
   const [picked, setPicked] = useState(null)
+  /** آخرُ ما أُزيل: يبقى زرُّ إرجاعِه بعدَ مهلةِ التراجع، حتّى يُغلَقَ البرنامج. */
+  const [gone, setGone] = useState(null)
+  useEffect(() => { window.electronAPI.jobsLastDismissed().then(setGone); return window.electronAPI.onJobsDismissed(setGone) }, [])
   // التصفيتانِ معاً، وعددُ كلِّ زرٍّ ما سيظهرُ إن نُقِر: أنواعُ الحالةِ المختارة، وحالاتُ النوعِ المختار
   const jobs = everything.filter(j => type === 'all' || typeOfJob(j) === type)
   const n = { all: jobs.length, ...countJobs(jobs) }
@@ -39,6 +42,7 @@ export default function Tasks({ jobs: everything, setCurrentView }) {
         </div>
         <h2 className="text-2xl font-bold flex-1">{t('menu.tasks')}</h2>
         {total.running > 1 && <button onClick={() => window.electronAPI.cancelCommand()} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><XCircle className="w-4 h-4" />{t('job.stopAll')}</button>}
+        {gone && !picked && <button onClick={() => window.electronAPI.jobsPutBack(gone.token)} data-restore title={t('job.restoreTip')} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><Undo2 className="w-4 h-4" />{t('job.restore', { n: gone.count })}</button>}
         {total.done + total.stopped > 0 && !picked && <button onClick={() => setPicked(new Set())} data-select className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><ListChecks className="w-4 h-4" />{t('job.select')}</button>}
         {total.done + total.stopped > 0 && !picked && <button onClick={() => window.electronAPI.jobsDismiss()} title={t('job.clearTip')} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><Trash2 className="w-4 h-4" />{t('job.clear')}</button>}
       </div>

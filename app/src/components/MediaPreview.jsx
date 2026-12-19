@@ -19,7 +19,7 @@ function Key({ icon: Icon, label, text, className = '', ...rest }) {
  */
 export default function MediaPreview({ files, pick = null, onAt }) {
   const { t } = useTranslation()
-  const [at, setAt] = useState(() => (pick ? Math.max(0, files.indexOf(pick.file)) : watchingIn(files)))
+  const [at, setAt] = useState(() => (pick?.file ? Math.max(0, files.indexOf(pick.file)) : watchingIn(files)))
   const [resumed, setResumed] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [full, setFull] = useState(false)

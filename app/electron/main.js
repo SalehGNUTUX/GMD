@@ -730,7 +730,11 @@ ipcMain.handle('jobs-dismiss', (event, ids) => {
   r.ids.forEach(id => broadcast('jobs-cleared', id))
   broadcast('jobs-dismissed', { token: r.token, count: r.ids.length })
 })
-ipcMain.handle('jobs-put-back', (event, token) => { runner.putBack(String(token)).forEach(j => broadcast('job-state', j)) })
+ipcMain.handle('jobs-put-back', (event, token) => {
+  runner.putBack(String(token)).forEach(j => broadcast('job-state', j))
+  broadcast('jobs-dismissed', runner.lastDismissed())
+})
+ipcMain.handle('jobs-last-dismissed', () => runner.lastDismissed())
 ipcMain.handle('job-output', (event, id) => runner.output(id))
 /** الإعادةُ في النافذةِ الكبيرة: عندَها خطواتُ المهمّةِ وسجلُّها، ولو طُلِبت من مصغَّرة. */
 ipcMain.handle('job-retry', (event, id) => {

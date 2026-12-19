@@ -608,6 +608,7 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
       persist()
       return gone.length ? { token: dismissed.token, ids: gone.map(j => j.state.jobId) } : null
     },
+    lastDismissed: () => (dismissed ? { token: dismissed.token, count: dismissed.jobs.length } : null),
     putBack: token => {
       if (!dismissed || dismissed.token !== token) return []
       const back = dismissed.jobs.filter(j => !jobs.has(j.state.jobId))
