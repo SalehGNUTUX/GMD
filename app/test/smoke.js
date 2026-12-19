@@ -392,7 +392,9 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
     w.close(); return n >= 3 })))
 
   // 7.1ب2 المشغّلُ في المهمّة: تقديمٌ وترجيعٌ، وتنقُّلٌ بينَ ملفّاتِها
-  const clips = [1, 2].map(n => path.join(DL, `clip${n}.mp4`))
+  const videoDir = (await evalJS(`window.electronAPI.listDirs().then(d => d.video.path)`)).value
+  fs.mkdirSync(videoDir, { recursive: true })
+  const clips = [1, 2].map(n => path.join(videoDir, `clip${n}.mp4`))
   const pv = await evalJS(`window.electronAPI.runCommand({ jobId: 't-preview', kind: 'video', title: 'two clips', jobs: ${JSON.stringify(clips)}.map(outFile =>
     ({ bin: 'ffmpeg', outFile, args: ['-f', 'lavfi', '-i', 'testsrc=duration=40:size=320x240:rate=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', outFile] })) }).then(r => r.files.length)`)
   await evalJS(`document.querySelector('[data-side=tasks]')?.click()`)
