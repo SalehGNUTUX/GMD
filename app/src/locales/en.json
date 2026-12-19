@@ -404,7 +404,11 @@
     "empty": "Nothing is loaded. Pick an audio file from the gallery.",
     "volume": "Volume",
     "mute": "Mute",
-    "unmute": "Unmute"
+    "unmute": "Unmute",
+    "back10": "Back 10 seconds",
+    "forward10": "Forward 10 seconds",
+    "full": "Full screen",
+    "exitFull": "Exit full screen"
   },
   "already": {
     "title": "Already downloaded",

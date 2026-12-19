@@ -1,8 +1,9 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
   Loader2, CheckCircle, XCircle, Clock, Zap, Play, ExternalLink, FolderOpen, Share2, Pin, RotateCcw,
   PictureInPicture2, X, Copy, Mail, Bluetooth, Smartphone, GripVertical, Check, Ban, Layers, FileText, Info, Link2, Globe,
+  Pause, SkipBack, SkipForward, RotateCw, Maximize, Minimize,
 } from 'lucide-react'
 import { bytes, clock, percentText, stamp } from '../format'
 import { categoryOf, extOf } from '../fileKinds'
@@ -70,12 +71,73 @@ function Share({ file }) {
   )
 }
 
-function Preview({ file }) {
+function Key({ icon: Icon, label, text, className = '', ...rest }) {
+  return (
+    <button title={label} aria-label={label} {...rest}
+      className={`h-10 min-w-10 px-2 rounded-lg flex items-center justify-center gap-1 text-dark-100 hover:bg-dark-700 disabled:opacity-30 disabled:hover:bg-transparent ${className}`}>
+      <Icon className="w-5 h-5 flex-shrink-0" />{text && <span className="text-xs font-mono">{text}</span>}
+    </button>
+  )
+}
+
+/**
+ * معاينةُ ما نزل. وملفّاتُ القائمةِ تتوالى فيها: السابقُ والتالي، وما انتهى يليه ما بعدَه.
+ * وملءُ الشاشةِ للإطارِ كلِّه لا للمقطعِ وحدَه، فتبقى الأزرارُ معه.
+ */
+function Preview({ files }) {
+  const { t } = useTranslation()
+  const [at, setAt] = useState(0)
+  const [playing, setPlaying] = useState(false)
+  const [full, setFull] = useState(false)
+  const media = useRef(null), box = useRef(null)
+  useEffect(() => {
+    const on = () => setFull(document.fullscreenElement === box.current)
+    document.addEventListener('fullscreenchange', on)
+    return () => document.removeEventListener('fullscreenchange', on)
+  }, [])
+  const i = Math.min(at, files.length - 1)
+  const file = files[i]
   const type = categoryOf(extOf(file))
   const src = mediaUrl(file)
-  if (type === 'video') return <video src={src} controls autoPlay className="w-full max-h-[60vh] rounded-xl bg-black" />
-  if (type === 'audio') return <audio src={src} controls autoPlay className="w-full" />
-  return <img src={src} alt={baseName(file)} className="max-h-[60vh] mx-auto rounded-xl" />
+  const timed = type !== 'images'
+  const go = n => { if (n >= 0 && n < files.length) setAt(n) }
+  const skip = s => { const m = media.current; if (m) m.currentTime = Math.min(Math.max(0, m.currentTime + s), m.duration || Infinity) }
+  const toggle = () => { const m = media.current; if (m) m.paused ? m.play().catch(() => {}) : m.pause() }
+  const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())
+  // عنصرُ الوسائطِ يفهمُ الأسهمَ والمسافةَ وحدَه بخطوتِه، فيُسبَقُ إليها في طورِ الالتقاط
+  const onKey = e => {
+    const act = { ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), n: () => go(i + 1), p: () => go(i - 1), f: type === 'video' && fullscreen }[e.key]
+    if (!act || e.ctrlKey || e.altKey || e.metaKey || (!timed && e.key.startsWith('Arrow'))) return
+    e.preventDefault(); e.stopPropagation(); act()
+  }
+  const props = {
+    ref: media, src, controls: true, autoPlay: true,
+    onPlay: () => setPlaying(true), onPause: () => setPlaying(false), onEnded: () => go(i + 1),
+  }
+  return (
+    <div ref={box} data-preview={i} onKeyDownCapture={onKey} className={full ? 'h-screen flex flex-col bg-black' : 'space-y-2'}>
+      {type === 'video' && <video key={file} {...props} controlsList="nofullscreen" onDoubleClick={fullscreen} className={full ? 'flex-1 min-h-0 w-full bg-black' : 'w-full max-h-[60vh] rounded-xl bg-black'} />}
+      {type === 'audio' && <audio key={file} {...props} className="w-full" />}
+      {type === 'images' && <img src={src} alt={baseName(file)} className="max-h-[60vh] mx-auto rounded-xl" />}
+      {(timed || files.length > 1) && (
+        <div dir="ltr" className={`flex items-center justify-center gap-1 ${full ? 'bg-dark-950 py-2' : ''}`}>
+          {files.length > 1 && <Key icon={SkipBack} label={t('player.previous')} data-prev disabled={i === 0} onClick={() => go(i - 1)} />}
+          {timed && <>
+            <Key icon={RotateCcw} label={t('player.back10')} text="10" data-back onClick={() => skip(-10)} />
+            <Key icon={playing ? Pause : Play} label={t(playing ? 'player.pause' : 'player.play')} onClick={toggle} className="bg-gmd-600 text-white hover:bg-gmd-500" />
+            <Key icon={RotateCw} label={t('player.forward10')} text="10" data-forward onClick={() => skip(10)} />
+          </>}
+          {files.length > 1 && <Key icon={SkipForward} label={t('player.next')} data-next disabled={i === files.length - 1} onClick={() => go(i + 1)} />}
+          {type === 'video' && <Key icon={full ? Minimize : Maximize} label={t(full ? 'player.exitFull' : 'player.full')} onClick={fullscreen} />}
+        </div>
+      )}
+      {files.length > 1 && (
+        <p className={`text-xs text-dark-300 text-center truncate ${full ? 'bg-dark-950 pb-2' : ''}`} title={baseName(file)}>
+          {t('player.itemOf', { i: i + 1, n: files.length })} · <bdi>{baseName(file)}</bdi>
+        </p>
+      )}
+    </div>
+  )
 }
 
 const host = url => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
@@ -234,7 +296,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       </div>
 
       {panel === 'share' && file && <Share file={file} />}
-      {panel === 'preview' && file && <Preview file={file} />}
+      {panel === 'preview' && file && <Preview files={job.files.filter(f => ['video', 'audio', 'images'].includes(categoryOf(extOf(f))))} />}
       {panel === 'error' && <pre dir="ltr" className="max-h-40 overflow-auto rounded-xl bg-dark-950 p-3 text-xs text-red-200 whitespace-pre-wrap break-all select-text">{output.slice(-4000)}</pre>}
     </div>
   )

@@ -382,6 +382,35 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
     const n = await new Promise(r => { w.addEventListener('message', e => r(JSON.parse(e.data).result?.result?.value)); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `document.querySelector('[data-status=done]')?.querySelectorAll('button').length || 0` } })) })
     w.close(); return n >= 3 })))
 
+  // 7.1ب2 المشغّلُ في المهمّة: تقديمٌ وترجيعٌ، وتنقُّلٌ بينَ ملفّاتِها
+  const clips = [1, 2].map(n => path.join(DL, `clip${n}.mp4`))
+  const pv = await evalJS(`window.electronAPI.runCommand({ jobId: 't-preview', kind: 'video', title: 'two clips', jobs: ${JSON.stringify(clips)}.map(outFile =>
+    ({ bin: 'ffmpeg', outFile, args: ['-f', 'lavfi', '-i', 'testsrc=duration=40:size=320x240:rate=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', outFile] })) }).then(r => r.files.length)`)
+  await evalJS(`document.querySelector('[data-side=tasks]')?.click()`)
+  const card = `document.querySelector('[data-job=t-preview]')`
+  await waitFor(`!!${card}`, 8000)
+  await evalJS(`[...${card}.querySelectorAll('button')].find(b => b.querySelector('.lucide-play')).click()`)
+  const ready = await waitFor(`${card}.querySelector('video')?.readyState >= 2`, 15000)
+  check('a task with several files opens the first in the player', pv.value === 2 && ready)
+  const clock = async () => (await evalJS(`${card}.querySelector('video').currentTime`)).value
+  await evalJS(`${card}.querySelector('video').pause(); ${card}.querySelector('[data-forward]').click()`)
+  const fwd = await clock()
+  await evalJS(`${card}.querySelector('[data-forward]').click(); ${card}.querySelector('[data-back]').click()`)
+  const back = await clock()
+  check('forward and back move ten seconds', fwd >= 10 && fwd < 20 && Math.abs(back - fwd) < 1, `${fwd} ${back}`)
+  await evalJS(`${card}.querySelector('video').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))`)
+  check('the left arrow goes back too', (await clock()) < 5)
+  check('there is no previous before the first', (await evalJS(`${card}.querySelector('[data-prev]').disabled`)).value === true)
+  await shot('preview')
+  await evalJS(`${card}.querySelector('[data-next]').click()`)
+  check('next opens the second file', await waitFor(`${card}.querySelector('[data-preview="1"] video')?.src.endsWith('clip2.mp4') && ${card}.querySelector('[data-next]').disabled`, 5000))
+  await evalJS(`${card}.querySelector('[data-prev]').click()`)
+  await waitFor(`${card}.querySelector('[data-preview="0"] video')?.readyState >= 2`, 8000)
+  await evalJS(`(v => { v.currentTime = 39.5; v.play() })(${card}.querySelector('video'))`)
+  check('when one ends the next starts', await waitFor(`!!${card}.querySelector('[data-preview="1"]')`, 10000))
+  await evalJS(`window.electronAPI.jobsClear('t-preview')`)
+  await evalJS(`document.querySelector('[data-side=menu]')?.click()`)
+
   // 7.1ج الجسرُ مع المتصفّح
   const bridge = (origin, p, b = {}) => new Promise(resolve => {
     const r = http.request({ host: '127.0.0.1', port: +process.env.GMD_BRIDGE_PORT, path: p, method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' } },
