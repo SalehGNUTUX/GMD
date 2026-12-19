@@ -49,6 +49,7 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
   const net = new Slots(settings().parallel)
   const cpu = new Slots(1)        // ترميزانِ معاً على معالجٍ واحدٍ أبطأُ من أحدِهما بعدَ الآخر
   let quitting = false
+  let dismissed = null            // آخرُ ما أُزيلَ من القائمة
 
   const view = j => j.state
   const live = j => j.state.status === 'running' || j.state.status === 'waiting'
@@ -599,6 +600,22 @@ function createRunner({ ytdlp, allowed, settings, dirs, emit, log = () => {}, on
     get: id => jobs.get(String(id))?.state || null,
     output: id => jobs.get(String(id))?.output || '',
     clear: id => { for (const j of [...jobs.values()]) if (!live(j) && (!id || j.state.jobId === id)) jobs.delete(j.state.jobId); persist() },
+    /** يُزيلُ من القائمةِ ويحفظُ ما أزال، فيُرجَعُ بـ`putBack` في مهلةِ التراجع. وبلا [ids] كلُّ ما انتهى. */
+    dismiss: ids => {
+      const gone = [...jobs.values()].filter(j => !live(j) && (!ids || ids.includes(j.state.jobId)))
+      gone.forEach(j => jobs.delete(j.state.jobId))
+      if (gone.length) dismissed = { token: crypto.randomBytes(6).toString('hex'), jobs: gone }
+      persist()
+      return gone.length ? { token: dismissed.token, ids: gone.map(j => j.state.jobId) } : null
+    },
+    putBack: token => {
+      if (!dismissed || dismissed.token !== token) return []
+      const back = dismissed.jobs.filter(j => !jobs.has(j.state.jobId))
+      back.forEach(j => jobs.set(j.state.jobId, j))
+      dismissed = null
+      persist()
+      return back.map(view)
+    },
     setParallel: n => net.setLimit(n),
   }
 }

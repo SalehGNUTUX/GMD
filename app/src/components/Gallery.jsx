@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
@@ -6,6 +7,7 @@ import {
   PlayCircle, Scissors, Trash2, Pencil, ChevronUp, ChevronDown, X, RefreshCw,
 } from 'lucide-react'
 import Thumb from './Thumb'
+import MediaPreview from './MediaPreview'
 import {
   loadPlaylists, createPlaylist, addToPlaylist, removeFromPlaylist,
   movePlaylistItem, renamePlaylist, deletePlaylist, formatSize,
@@ -73,6 +75,8 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const [watch, setWatch] = useState(null)      // الفيديو المفتوحُ في المشغّل، وما حولَه في العرضِ نفسِه
+  const watching = useRef('')
   const openPlaylist = playlists.find(p => p.id === openUser) || null
 
   /** المعروضُ الآن: قائمةُ مستخدمٍ بترتيبِها، أو مجلَّدُ تنزيلٍ، أو مفرداتُ التبويب. */
@@ -185,7 +189,7 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
         onClick={() => {
           if (selected.length) { toggle(entry.path); return }
           if (entry.isAudio) play(list, list.indexOf(entry))
-          else window.electronAPI.galleryOpen(entry.path)
+          else setWatch({ file: entry.path, files: list.filter(e => !e.isAudio).map(e => e.path), pick: { file: entry.path } })
         }}
       >
         <button
@@ -287,6 +291,17 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+      {watch && createPortal(
+        <div role="dialog" aria-modal="true" data-watch onClick={() => setWatch(null)} onKeyDown={e => { if (e.key === 'Escape' && !document.fullscreenElement) setWatch(null) }}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6">
+          <div onClick={e => e.stopPropagation()} className="glass-panel !bg-dark-900 p-4 w-full max-w-4xl space-y-2">
+            <div className="flex justify-end gap-1">
+              <button onClick={() => { window.electronAPI.galleryOpen(watching.current || watch.file); setWatch(null) }} className="px-3 py-1.5 rounded-lg text-sm text-dark-300 hover:text-white hover:bg-dark-700">{t('player.otherApp')}</button>
+              <button autoFocus onClick={() => setWatch(null)} title={t('common.close')} aria-label={t('common.close')} className="p-2 rounded-lg text-dark-300 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
+            </div>
+            <MediaPreview files={watch.files} pick={watch.pick} onAt={f => { watching.current = f }} />
+          </div>
+        </div>, document.body)}
       <div className="flex items-center gap-3 mb-6">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center">
           <Library className="w-5 h-5 text-white" />

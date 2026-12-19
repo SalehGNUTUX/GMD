@@ -116,6 +116,8 @@ export function setWatching(files, i) {
   write(WATCHING_KEY, all)
 }
 
+export const baseName = p => String(p || '').split('/').pop()
+
 // ── أدواتُ عرض ──────────────────────────────────────────────────────────────
 export function formatSize(bytes) {
   if (bytes >= 1073741824) return (bytes / 1073741824).toFixed(1) + ' GB'

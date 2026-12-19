@@ -411,7 +411,8 @@
     "exitFull": "Exit full screen",
     "resumed": "Resumed at",
     "restart": "Start over",
-    "continue": "Continue"
+    "continue": "Continue",
+    "otherApp": "Open in another app"
   },
   "already": {
     "title": "Already downloaded",
@@ -499,6 +500,8 @@
     "info_link": "Link",
     "item": "Item",
     "ready": "Done",
+    "dismissed": "Removed from the list: {{n}} — files are kept",
+    "undo": "Undo",
     "file": "File",
     "files": "{{n}} files",
     "left": "Left",

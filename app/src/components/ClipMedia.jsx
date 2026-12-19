@@ -10,7 +10,8 @@ import { mediaUrl } from '../library'
 import { useDirs } from '../hooks'
 import { nameFromUrl, videoStep } from '../requests'
 import SavePath from './SavePath'
-import { JobList, baseName } from './JobCard'
+import { JobList } from './JobCard'
+import { baseName } from '../library'
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 function pad(n) { return String(Math.floor(n)).padStart(2, '0') }

@@ -30,7 +30,7 @@ export default function Tasks({ jobs: everything, setCurrentView }) {
   const visible = shown.flatMap(g => jobs.filter(j => groupOf(j) === g.id && !isLive(j))).map(j => j.jobId)
   const chosen = picked ? visible.filter(id => picked.has(id)) : []
   const pick = id => setPicked(s => { const n = new Set(s); n.has(id) ? n.delete(id) : n.add(id); return n })
-  const removeChosen = () => { chosen.forEach(id => window.electronAPI.jobsClear(id)); setPicked(null) }
+  const removeChosen = () => { window.electronAPI.jobsDismiss(chosen); setPicked(null) }
   return (
     <div className="space-y-6 pb-16">
       <div className="flex flex-wrap items-center gap-3">
@@ -40,7 +40,7 @@ export default function Tasks({ jobs: everything, setCurrentView }) {
         <h2 className="text-2xl font-bold flex-1">{t('menu.tasks')}</h2>
         {total.running > 1 && <button onClick={() => window.electronAPI.cancelCommand()} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><XCircle className="w-4 h-4" />{t('job.stopAll')}</button>}
         {total.done + total.stopped > 0 && !picked && <button onClick={() => setPicked(new Set())} data-select className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><ListChecks className="w-4 h-4" />{t('job.select')}</button>}
-        {total.done + total.stopped > 0 && !picked && <button onClick={() => window.electronAPI.jobsClear()} title={t('job.clearTip')} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><Trash2 className="w-4 h-4" />{t('job.clear')}</button>}
+        {total.done + total.stopped > 0 && !picked && <button onClick={() => window.electronAPI.jobsDismiss()} title={t('job.clearTip')} className="btn-secondary py-2 px-3 text-sm flex items-center gap-2"><Trash2 className="w-4 h-4" />{t('job.clear')}</button>}
       </div>
       {picked && (
         <div className="glass-panel sticky top-0 z-20 p-3 flex flex-wrap items-center gap-2 !bg-dark-900">

@@ -270,6 +270,15 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   await evalJS(`document.querySelector('[data-remove]').click()`)
   const left = await waitFor(`!document.querySelector('[data-job=tk-ok]') && !document.querySelector('[data-job=tk-bad]') && !!document.querySelector('[data-job=tk-live]')`)
   check('selected tasks are removed and the others stay', left)
+  check('removing offers an undo', await waitFor(`!!document.querySelector('[data-undo]')`, 3000))
+  await shot('undo')
+  await evalJS(`document.querySelector('[data-undo] .btn-primary').click()`)
+  check('and undo brings them all back', await waitFor(`!!document.querySelector('[data-job=tk-ok]') && !!document.querySelector('[data-job=tk-bad]') && !document.querySelector('[data-undo]')`, 5000))
+  await evalJS(`document.querySelector('[data-job=tk-bad] [data-dismiss]').click()`)
+  check('one task removed by its own button can be undone too', await waitFor(`!document.querySelector('[data-job=tk-bad]') && !!document.querySelector('[data-undo]')`, 5000))
+  await evalJS(`document.querySelector('[data-undo] .btn-primary').click()`)
+  check('and it returns', await waitFor(`!!document.querySelector('[data-job=tk-bad]')`, 5000))
+  await evalJS(`window.electronAPI.jobsClear('tk-ok'); window.electronAPI.jobsClear('tk-bad')`); await pause(300)
   await evalJS(`document.querySelector('[data-back]')?.click()`); await pause(800)
 
   // 6.96 السمةُ واللغةُ من أعلى النافذة
@@ -430,6 +439,22 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   await waitFor(`${card}.querySelector('[data-preview="0"] video')?.readyState >= 2`, 8000)
   await evalJS(`(v => { v.currentTime = 39.5; v.play() })(${card}.querySelector('video'))`)
   check('when one ends the next starts', await waitFor(`!!${card}.querySelector('[data-preview="1"]')`, 10000))
+  // النقرُ على ملفٍّ في قائمةِ المهمّةِ يُشغِّلُه هنا
+  if (!(await evalJS(`!!${card}.querySelector('[data-item]')`)).value) {
+    await evalJS(`[...${card}.querySelectorAll('button')].find(b => b.querySelector('.lucide-info')).click()`)
+    await waitFor(`!!${card}.querySelector('[data-item]')`, 3000)
+  }
+  await evalJS(`${card}.querySelectorAll('[data-item]')[0].click()`)
+  check('clicking a file of the task plays it inside', await waitFor(`${card}.querySelector('[data-preview="0"] video')?.src.endsWith('clip1.mp4')`, 5000))
+  await shot('item')
+  // فيديو المعرضِ في المشغّلِ نفسِه
+  await evalJS(`document.querySelector('[data-side=gallery]')?.click()`)
+  await waitFor(`[...document.querySelectorAll('.glass-panel.cursor-pointer')].some(e => e.textContent.includes('clip1.mp4'))`, 8000)
+  await evalJS(`[...document.querySelectorAll('.glass-panel.cursor-pointer')].find(e => e.textContent.includes('clip1.mp4'))?.click()`)
+  check('a gallery video opens in the built-in player', await waitFor(`document.querySelector('[data-watch] video')?.src.endsWith('clip1.mp4')`, 5000))
+  await shot('gallery-watch')
+  await evalJS(`document.querySelector('[data-watch] [aria-label]')?.click(); document.querySelector('[data-watch]')?.click()`)
+  check('and closes', await waitFor(`!document.querySelector('[data-watch]')`, 3000))
   await evalJS(`window.electronAPI.jobsClear('t-preview')`)
   await evalJS(`document.querySelector('[data-side=menu]')?.click()`)
 
