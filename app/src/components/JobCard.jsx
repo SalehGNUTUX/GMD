@@ -43,7 +43,7 @@ function Stages({ job }) {
   )
 }
 
-function Share({ file }) {
+export function Share({ file }) {
   const { t } = useTranslation()
   const [targets, setTargets] = useState([])
   const [said, setSaid] = useState('')

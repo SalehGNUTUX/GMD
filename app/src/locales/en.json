@@ -377,6 +377,8 @@
     "moveUp": "Move up",
     "moveDown": "Move down",
     "playAll": "Play the whole playlist",
+    "playList": "Play list",
+    "playChosen": "Play selected",
     "itemCount": "{{n}} items",
     "clip": "Trim this clip",
     "reveal": "Show in folder",
