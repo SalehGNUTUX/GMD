@@ -491,6 +491,7 @@
     "info_folder": "Folder",
     "info_link": "Link",
     "item": "Item",
+    "ready": "Done",
     "file": "File",
     "files": "{{n}} files",
     "left": "Left",
@@ -542,7 +543,7 @@
     "already-ok": "It already plays on every device. Nothing to convert.",
     "convert-failed": "Downloaded, but conversion failed. The file was kept as is.",
     "interrupted": "Stopped when the app closed.",
-    "partial": "Some playlist items were not downloaded.",
+    "partial": "Some playlist items were not downloaded. Retry fetches only the missing ones.",
     "no-audio": "This clip has no audio."
   },
   "jobError": {

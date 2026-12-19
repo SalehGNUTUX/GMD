@@ -230,7 +230,7 @@ async function showDialog(fn) {
 function harden(win) {
   win.webContents.on('will-navigate', e => e.preventDefault())
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^https?:\/\//i.test(url)) shell.openExternal(url)
+    if (/^https?:\/\//i.test(url)) { log(`open in browser (link): ${url}`); shell.openExternal(url) }
     return { action: 'deny' }
   })
   // Native right-click context menu for editable fields
@@ -386,10 +386,19 @@ app.whenReady().then(() => {
 if (!app.requestSingleInstanceLock()) { quitting = true; app.exit(0) }
 app.on('second-instance', () => { if (app.isReady()) showMain() })
 
+function schemeRegistered() {
+  try {
+    const file = path.join(process.env.XDG_CONFIG_HOME || path.join(os.homedir(), '.config'), 'mimeapps.list')
+    return /^x-scheme-handler\/gmd=gmd-gui\.desktop;?\s*$/m.test(fs.readFileSync(file, 'utf8'))
+  } catch { return false }
+}
+
 let trayVisible = false
 async function start() {
   // روابطُ `gmd://` تُظهِرُ النافذةَ لا غير: صفحةٌ تستدعيها لا تبدأُ تنزيلاً
-  if (app.isPackaged) app.setAsDefaultProtocolClient('gmd')
+  // ومرّةً واحدة: التسجيلُ يُعيدُ كتابةَ `mimeapps.list` فيبني سطحُ المكتبِ قاعدةَ تطبيقاتِه
+  // من جديد، وكانَ ذلك عندَ كلِّ فتحٍ فيثقلُ شريطُ المهامِّ في لحظتِه
+  if (app.isPackaged && !schemeRegistered()) app.setAsDefaultProtocolClient('gmd')
   remember(runner.restore())
   trayVisible = await trayHost()
   tray.start()
@@ -432,6 +441,7 @@ const extensionFile = family => {
 }
 
 const browsers = createBrowsers({
+  log: m => log(m),
   crx: path.join(EXT_DIR, 'gmd-chromium.crx'),
   enabled: () => prefs.read().browserWatch,
   ignored: () => prefs.read().browserIgnore,
@@ -542,6 +552,7 @@ ipcMain.handle('open-external', (event, url) => {
     const u = new URL(String(url))
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return false
   } catch { return false }
+  log(`open in browser (button): ${url}`)
   return shell.openExternal(String(url))
 })
 

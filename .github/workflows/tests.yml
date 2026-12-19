@@ -1,0 +1,40 @@
+name: الفحوص
+
+# المحرّكُ والواجهةُ وفتحُ الحزمةِ في شاشةٍ افتراضيّة، عندَ كلِّ دفعٍ إلى فرعِ العمل.
+on:
+  push:
+    branches: ['work', 'test-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: المحرّك والأدوات
+            run: npm run test:engine && node test/tools.js && npm run test:updater && npm run test:i18n
+          - name: الواجهة
+            run: xvfb-run -a bash test/run.sh || { tail -40 /tmp/gmd-test-electron.log; exit 1; }
+          - name: فتح الحزمة
+            run: npm run build && npx electron-builder --linux dir --x64 --publish never && xvfb-run -a bash test/launch.sh dist-electron/linux-unpacked/gmd-gui
+    name: ${{ matrix.name }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/package-lock.json
+      - name: الأدوات
+        run: |
+          sudo apt-get update && sudo apt-get install -y ffmpeg xvfb
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+      - working-directory: app
+        run: npm ci
+      - working-directory: app
+        run: ${{ matrix.run }}

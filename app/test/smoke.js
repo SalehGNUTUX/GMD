@@ -348,7 +348,9 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
     const w = new WebSocket(first.webSocketDebuggerUrl)
     await new Promise(r => w.addEventListener('open', r))
     const run = expression => new Promise(r => { w.addEventListener('message', function h(e) { const m = JSON.parse(e.data); if (m.id === 1) { w.removeEventListener('message', h); r(m.result?.result?.value) } }); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })) })
-    const bar = await until(() => run(`document.querySelector('[role=progressbar]') ? document.body.innerText : ''`))
+    const text = () => run(`document.querySelector('[role=progressbar]') ? document.body.innerText : ''`)
+    // السرعةُ تظهرُ بعدَ قياسَينِ لا مع أوّلِ رسم
+    const bar = await until(async () => { const v = await text(); return /\/s/.test(v || '') && v }, 10000) || await text()
     check('the window shows size and speed', /MB/.test(bar || '') && /\/s/.test(bar || ''), JSON.stringify(String(bar).slice(0, 120)))
     run('window.electronAPI.close(); 0')
   }

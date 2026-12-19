@@ -164,6 +164,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
           </div>
           <div className="text-sm text-dark-300">{t(`phase.${job.phase}`)}
             {job.itemCount > 1 && job.item > 0 && live && <> · {t('job.item')} <span dir="ltr">{job.item}/{job.itemCount}</span></>}
+            {job.itemCount > 1 && job.ready > 0 && job.status !== 'done' && <> · {t('job.ready')} <span dir="ltr">{job.ready}/{job.itemCount}</span></>}
             {job.jobCount > 1 && live && <> · {t('job.file')} <span dir="ltr">{job.jobIndex}/{job.jobCount}</span></>}
             {job.status === 'done' && job.files.length > 1 && <> · {t('job.files', { n: job.files.length })}</>}
           </div>
@@ -212,6 +213,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       <div className="flex flex-wrap gap-2">
         {live && <Action icon={XCircle} label={t('common.cancel')} onClick={() => window.electronAPI.cancelCommand(job.jobId)}
           tone="border-red-800/60 bg-red-950/40 text-red-300 hover:border-red-500" />}
+        {job.status !== 'done' && job.folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(job.folder)} />}
         {job.status === 'done' && file && (
           <>
             {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : 'job.play')} onClick={() => toggle('preview')}
@@ -223,7 +225,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
         )}
         {job.status === 'done' && !file && folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(folder)} />}
         {pinnable && <Action icon={Pin} label={t('folder.pin', { type: t(`files.cat_${type}`) })} title={t('folder.pinTip')} onClick={() => window.electronAPI.setDir(type, folder)} />}
-        {['failed', 'cancelled'].includes(job.status) && <Action icon={RotateCcw} label={t(job.note === 'interrupted' && !job.kind.startsWith('local') ? 'job.resume' : 'job.retry')} onClick={() => window.electronAPI.retryJob(job.jobId)} />}
+        {(['failed', 'cancelled'].includes(job.status) || (job.status === 'done' && job.note === 'partial')) && <Action icon={RotateCcw} label={t(job.note === 'interrupted' && !job.kind.startsWith('local') ? 'job.resume' : 'job.retry')} onClick={() => window.electronAPI.retryJob(job.jobId)} />}
         {job.status === 'failed' && <Action icon={FileText} label={t('job.details')} onClick={() => toggle('error')} />}
         {!full && <Action icon={Info} label={t('job.info')} onClick={() => toggle('info')} />}
         {job.url && !mini && <Action icon={copied ? Check : Link2} label={t(copied ? 'job.linkCopied' : 'job.copyLink')} onClick={copyLink} />}

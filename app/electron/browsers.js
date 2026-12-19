@@ -157,7 +157,7 @@ function ownerOf(port) {
   return null
 }
 
-function createBrowsers({ onMissing = () => {}, ignored = () => [], enabled = () => true, interval = 10000, settle = 15000, crx = '' }) {
+function createBrowsers({ onMissing = () => {}, ignored = () => [], enabled = () => true, interval = 10000, settle = 15000, crx = '', log = () => {} }) {
   const connected = new Map()     // مفتاح → آخرُ اتّصال
   const seen = new Set()          // ما سُئلَ عنه في تشغيلتِه هذه
   let timer = null
@@ -204,6 +204,7 @@ function createBrowsers({ onMissing = () => {}, ignored = () => [], enabled = ()
       const v = VARIANTS.find(x => x.key === key)
       const cmd = v && binaryOf(v)
       if (!cmd || !target) return false
+      log(`open ${key} (button): ${target}`)
       spawn(cmd[0], [...cmd.slice(1), target], { detached: true, stdio: 'ignore' }).on('error', () => {}).unref()
       return true
     },

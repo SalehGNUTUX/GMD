@@ -9,7 +9,9 @@ const { YtDlpProgress, FfmpegProgress } = require('../electron/progress')
 
 let pass = 0, fail = 0
 const check = (label, ok, extra = '') => { ok ? pass++ : fail++; console.log(`${ok ? 'PASS' : 'FAIL'}  ${label}${extra ? '  — ' + extra : ''}`) }
-const tmp = fs.mkdtempSync(path.join(process.env.GMD_TEST_TMP || path.join(__dirname, 'fixtures'), 'engine-'))
+const fixtures = process.env.GMD_TEST_TMP || path.join(__dirname, 'fixtures')
+fs.mkdirSync(fixtures, { recursive: true })
+const tmp = fs.mkdtempSync(path.join(fixtures, 'engine-'))
 const sha = b => crypto.createHash('sha1').update(b).digest('hex')
 const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a])
 
@@ -195,6 +197,48 @@ const ff = (...a) => execFileSync('ffmpeg', ['-v', 'error', '-y', ...a])
   const r4 = mkRunner(); r4.restore()
   check('a finished task whose file is gone is dropped', !r4.get('half2'))
   slow.close(); slow.closeAllConnections?.()
+
+  // ── قائمةُ تشغيل: كلُّ عنصرٍ في مجلَّدِها فورَ اكتمالِه، والإعادةُ للناقصِ وحدَه ──
+  const fake = path.join(tmp, 'yt-dlp'), plan = path.join(tmp, 'plan.json'), calls = path.join(tmp, 'calls.txt')
+  fs.copyFileSync(path.join(__dirname, 'fake-ytdlp.js'), fake); fs.chmodSync(fake, 0o755)
+  const setPlan = p => fs.writeFileSync(plan, JSON.stringify(p))
+  process.env.FAKE_PLAN = plan; process.env.FAKE_CALLS = calls
+  const took = () => { let s = ''; try { s = fs.readFileSync(calls, 'utf8') } catch {} ; fs.rmSync(calls, { force: true }); return s.trim().split('\n').filter(Boolean).join() }
+  const pl = path.join(tmp, 'pl'), folder = path.join(pl, 'قائمة')
+  const seen = () => { try { return fs.readdirSync(folder).sort().join() } catch { return null } }
+  const pr1 = createRunner({ ytdlp: fake, allowed: new Set([fake]), settings: () => ({ segments: 4, parallel: 2 }),
+    dirs, emit: () => {}, canRead: () => true, workDb: path.join(tmp, 'work3.json') })
+  const list = { bin: fake, url: 'http://x/list', dest: pl, out: 'x', args: [], playlist: true }
+  const until = async f => { for (let i = 0; i < 200 && !f(); i++) await new Promise(r => setTimeout(r, 50)); return f() }
+
+  setPlan({ 1: 'slow' })
+  const p0 = pr1.run({ jobId: 'p0', title: 'p', jobs: [list] })
+  check('the playlist folder exists before the first item ends', await until(() => seen() === '') && pr1.get('p0').folder === folder, String(seen()))
+  pr1.kill('p0'); await p0
+  check('cancelling before any item leaves no empty folder', seen() === null && !fs.readdirSync(pl).length, fs.readdirSync(pl).join()); took()
+
+  setPlan({ 3: 'slow' })
+  const p1 = pr1.run({ jobId: 'p1', title: 'p', jobs: [list] })
+  check('each finished item is in the folder while the rest download', await until(() => seen() === '1.mp4,2.mp4') && await until(() => pr1.get('p1').ready === 2) && pr1.get('p1').status === 'running', String(seen()))
+  pr1.kill('p1'); await p1
+  check('cancelling keeps what finished', seen() === '1.mp4,2.mp4'); took()
+  setPlan({ 4: 'fail' })
+  const p2 = await pr1.run({ jobId: 'p2', title: 'p', jobs: [list] })
+  check('a failing item does not hold back the others', p2.success && p2.note === 'partial' && seen() === '1.mp4,2.mp4,3.mp4', JSON.stringify([p2.note, seen()]))
+  check('retrying skips what finished, and a failed item gets a second try', took() === '3,4,4')
+  check('the result lists the items of both runs', p2.files.length === 3, String(p2.files.length))
+  setPlan({})
+  const p3 = await pr1.run({ jobId: 'p3', title: 'p', jobs: [list] })
+  check('retrying a partial playlist fetches the missing item alone', p3.success && !p3.note && took() === '4' && seen() === '1.mp4,2.mp4,3.mp4,4.mp4' && p3.files.length === 4, String(seen()))
+  check('nothing hidden is left after a complete playlist', fs.readdirSync(pl).join() === 'قائمة', fs.readdirSync(pl).join())
+  fs.rmSync(pl, { recursive: true })
+  setPlan({ 2: 'plain' })
+  const p4 = await pr1.run({ jobId: 'p4', title: 'p', jobs: [list] })
+  check('an item refused in fragments is fetched the ordinary way', p4.success && !p4.note && p4.files.length === 4, JSON.stringify([p4.note, p4.files.length])); took()
+  fs.rmSync(pl, { recursive: true })
+  setPlan({ 1: 'fail', 2: 'fail', 3: 'fail', 4: 'fail' })
+  const p5 = await pr1.run({ jobId: 'p5', title: 'p', jobs: [list] })
+  check('when every item fails the task fails and leaves no empty folder', !p5.success && seen() === null); took()
 
   server.close(); server.closeAllConnections?.()
   fs.rmSync(tmp, { recursive: true, force: true })
