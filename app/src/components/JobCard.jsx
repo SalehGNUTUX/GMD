@@ -7,7 +7,7 @@ import {
 } from 'lucide-react'
 import { bytes, clock, percentText, stamp } from '../format'
 import { categoryOf, extOf } from '../fileKinds'
-import { mediaUrl } from '../library'
+import { clearPosition, clockOf, mediaUrl, positionOf, savePosition, setWatching, watchingIn } from '../library'
 import { errorLine } from '../history'
 import { isLive, useDirs } from '../hooks'
 
@@ -86,10 +86,15 @@ function Key({ icon: Icon, label, text, className = '', ...rest }) {
  */
 function Preview({ files }) {
   const { t } = useTranslation()
-  const [at, setAt] = useState(0)
+  const [at, setAt] = useState(() => watchingIn(files))
+  const [resumed, setResumed] = useState(0)
   const [playing, setPlaying] = useState(false)
   const [full, setFull] = useState(false)
-  const media = useRef(null), box = useRef(null)
+  const [named, setNamed] = useState(true)
+  const media = useRef(null), box = useRef(null), hide = useRef(null)
+  /** العنوانُ فوقَ الصورةِ مع كلِّ تعاملٍ ثمّ يغيبُ بعدَ ثلاثِ ثوانٍ. */
+  const showName = () => { setNamed(true); clearTimeout(hide.current); hide.current = setTimeout(() => setNamed(false), 3000) }
+  useEffect(() => { showName(); return () => clearTimeout(hide.current) }, [at])
   useEffect(() => {
     const on = () => setFull(document.fullscreenElement === box.current)
     document.addEventListener('fullscreenchange', on)
@@ -101,6 +106,25 @@ function Preview({ files }) {
   const src = mediaUrl(file)
   const timed = type !== 'images'
   const go = n => { if (n >= 0 && n < files.length) setAt(n) }
+  // إكمالُ المشاهدة: الموضعُ يُكتَبُ كلَّ خمسِ ثوانٍ وعندَ الإيقافِ والإغلاق، وما بلغَ آخرَه يُمحى موضعُه
+  const saved = useRef(0)
+  const keep = m => { if (m && m.currentTime > 0 && !m.ended) { saved.current = m.currentTime; savePosition(file, m.currentTime) } }
+  useEffect(() => {
+    setWatching(files, i)
+    setResumed(0)
+    const m = media.current
+    const leave = () => keep(m)
+    window.addEventListener('pagehide', leave)
+    return () => { window.removeEventListener('pagehide', leave); leave() }
+  }, [file])
+  useEffect(() => { if (resumed) { const id = setTimeout(() => setResumed(0), 8000); return () => clearTimeout(id) } }, [resumed])
+  const onLoadedMetadata = e => { const p = positionOf(file, e.target.duration); if (p) { e.target.currentTime = p; setResumed(p) } }
+  const onEnded = () => {
+    clearPosition(file)
+    if (i + 1 < files.length) go(i + 1)
+    else setWatching(files, 0)
+  }
+  const restart = () => { media.current.currentTime = 0; clearPosition(file); setResumed(0) }
   const skip = s => { const m = media.current; if (m) m.currentTime = Math.min(Math.max(0, m.currentTime + s), m.duration || Infinity) }
   const toggle = () => { const m = media.current; if (m) m.paused ? m.play().catch(() => {}) : m.pause() }
   const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())
@@ -112,11 +136,19 @@ function Preview({ files }) {
   }
   const props = {
     ref: media, src, controls: true, autoPlay: true,
-    onPlay: () => setPlaying(true), onPause: () => setPlaying(false), onEnded: () => go(i + 1),
+    onPlay: () => { setPlaying(true); showName() }, onPause: e => { setPlaying(false); showName(); keep(e.target) }, onSeeking: showName, onVolumeChange: showName, onEnded, onLoadedMetadata,
+    onTimeUpdate: e => { if (Math.abs(e.target.currentTime - saved.current) >= 5) keep(e.target) },
   }
   return (
-    <div ref={box} data-preview={i} onKeyDownCapture={onKey} className={full ? 'h-screen flex flex-col bg-black' : 'space-y-2'}>
-      {type === 'video' && <video key={file} {...props} controlsList="nofullscreen" onDoubleClick={fullscreen} className={full ? 'flex-1 min-h-0 w-full bg-black' : 'w-full max-h-[60vh] rounded-xl bg-black'} />}
+    <div ref={box} data-preview={i} onKeyDownCapture={e => { showName(); onKey(e) }} onClickCapture={showName} className={full ? 'h-screen flex flex-col bg-black' : 'space-y-2'}>
+      {type === 'video' && <div onMouseMove={showName} className={`relative ${full ? 'flex-1 min-h-0' : ''}`}>
+        <video key={file} {...props} controlsList="nofullscreen" onDoubleClick={fullscreen} className={full ? 'w-full h-full bg-black' : 'w-full max-h-[60vh] rounded-xl bg-black'} />
+        <div data-name={named ? 'on' : 'off'} aria-hidden="true"
+          className={`absolute top-0 inset-x-0 px-4 pt-3 pb-8 pointer-events-none rounded-t-xl text-center transition-opacity duration-500 ${named ? 'opacity-100' : 'opacity-0'}`}
+          style={{ background: 'linear-gradient(rgba(0,0,0,.75), transparent)', color: '#fff' }}>
+          <p dir="auto" className={`line-clamp-2 ${full ? 'text-xl' : 'text-sm'}`}>{baseName(file).replace(/\.[^.]+$/, '')}</p>
+        </div>
+      </div>}
       {type === 'audio' && <audio key={file} {...props} className="w-full" />}
       {type === 'images' && <img src={src} alt={baseName(file)} className="max-h-[60vh] mx-auto rounded-xl" />}
       {(timed || files.length > 1) && (
@@ -131,8 +163,14 @@ function Preview({ files }) {
           {type === 'video' && <Key icon={full ? Minimize : Maximize} label={t(full ? 'player.exitFull' : 'player.full')} onClick={fullscreen} />}
         </div>
       )}
-      {files.length > 1 && (
-        <p className={`text-xs text-dark-300 text-center truncate ${full ? 'bg-dark-950 pb-2' : ''}`} title={baseName(file)}>
+      {resumed > 0 && (
+        <p data-resumed className={`text-xs text-dark-200 text-center ${full ? 'bg-dark-950 pb-2' : ''}`}>
+          {t('player.resumed')} <span dir="ltr" className="font-mono">{clockOf(resumed)}</span>
+          <button onClick={restart} className="ms-2 underline text-gmd-300 hover:text-white">{t('player.restart')}</button>
+        </p>
+      )}
+      {files.length > 1 && !full && (
+        <p className="text-xs text-dark-300 text-center truncate" title={baseName(file)}>
           {t('player.itemOf', { i: i + 1, n: files.length })} · <bdi>{baseName(file)}</bdi>
         </p>
       )}
@@ -201,6 +239,8 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
   const file = job.files[0] || ''
   const type = file ? categoryOf(extOf(file)) : ''
   const previewable = ['video', 'audio', 'images'].includes(type)
+  const shows = job.files.filter(f => ['video', 'audio', 'images'].includes(categoryOf(extOf(f))))
+  const watched = job.status === 'done' && previewable && panel !== 'preview' && (watchingIn(shows) > 0 || positionOf(shows[0], 0) > 0)
   const folder = job.savePath || dirName(file)
   const pinnable = job.status === 'done' && file && dirs && dirs[type]?.path !== folder
 
@@ -278,7 +318,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
         {job.status !== 'done' && job.folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(job.folder)} />}
         {job.status === 'done' && file && (
           <>
-            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : 'job.play')} onClick={() => toggle('preview')}
+            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : watched ? 'player.continue' : 'job.play')} onClick={() => toggle('preview')}
               tone="border-gmd-500 bg-gmd-600 text-white hover:bg-gmd-500" />}
             <Action icon={ExternalLink} label={t('job.open')} title={t('files.open')} onClick={() => window.electronAPI.galleryOpen(file)} />
             <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.galleryReveal(file)} />
@@ -296,7 +336,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       </div>
 
       {panel === 'share' && file && <Share file={file} />}
-      {panel === 'preview' && file && <Preview files={job.files.filter(f => ['video', 'audio', 'images'].includes(categoryOf(extOf(f))))} />}
+      {panel === 'preview' && file && <Preview files={shows} />}
       {panel === 'error' && <pre dir="ltr" className="max-h-40 overflow-auto rounded-xl bg-dark-950 p-3 text-xs text-red-200 whitespace-pre-wrap break-all select-text">{output.slice(-4000)}</pre>}
     </div>
   )

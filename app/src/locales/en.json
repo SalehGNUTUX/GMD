@@ -408,7 +408,10 @@
     "back10": "Back 10 seconds",
     "forward10": "Forward 10 seconds",
     "full": "Full screen",
-    "exitFull": "Exit full screen"
+    "exitFull": "Exit full screen",
+    "resumed": "Resumed at",
+    "restart": "Start over",
+    "continue": "Continue"
   },
   "already": {
     "title": "Already downloaded",
