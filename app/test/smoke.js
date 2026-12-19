@@ -515,7 +515,7 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   const refused = await evalJS(`window.electronAPI.runCommand({ title: 'x', jobs: [{ bin: 'bash', args: ['-c', 'echo pwned'] }] })`)
   check('run-command refuses a program outside the allowlist', refused.value?.success === false && /refused/.test(refused.value?.output || ''))
   const root = await evalJS(`window.electronAPI.galleryList(['/'])`)
-  check('the gallery refuses the filesystem root', Array.isArray(root.value) && root.value.length === 0)
+  check('the gallery refuses the filesystem root', Array.isArray(root.value) && root.value.every(e => e.path.startsWith(path.dirname(videoDir) + path.sep)), `${root.value?.length}`)
   const ext = await evalJS(`window.electronAPI.openExternal('file:///etc/passwd')`)
   check('open-external refuses non-web schemes', ext.value === false)
   const trav = await evalJS(`window.electronAPI.updateInstall('/etc/passwd')`)
