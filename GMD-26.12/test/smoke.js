@@ -270,6 +270,18 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   await evalJS(`document.querySelector('[data-remove]').click()`)
   const left = await waitFor(`!document.querySelector('[data-job=tk-ok]') && !document.querySelector('[data-job=tk-bad]') && !!document.querySelector('[data-job=tk-live]')`)
   check('selected tasks are removed and the others stay', left)
+  check('removing offers an undo', await waitFor(`!!document.querySelector('[data-undo]')`, 3000))
+  await shot('undo')
+  await evalJS(`document.querySelector('[data-undo] .btn-primary').click()`)
+  check('and undo brings them all back', await waitFor(`!!document.querySelector('[data-job=tk-ok]') && !!document.querySelector('[data-job=tk-bad]') && !document.querySelector('[data-undo]')`, 5000))
+  await evalJS(`document.querySelector('[data-job=tk-bad] [data-dismiss]').click()`)
+  check('one task removed by its own button can be undone too', await waitFor(`!document.querySelector('[data-job=tk-bad]') && !!document.querySelector('[data-undo]')`, 5000))
+  await evalJS(`document.querySelector('[data-undo] [aria-label]').click()`)
+  check('what was removed can be restored after the notice closes', await waitFor(`!document.querySelector('[data-undo]') && !!document.querySelector('[data-restore]')`, 3000))
+  await shot('restore')
+  await evalJS(`document.querySelector('[data-restore]').click()`)
+  check('and it returns', await waitFor(`!!document.querySelector('[data-job=tk-bad]')`, 5000))
+  await evalJS(`window.electronAPI.jobsClear('tk-ok'); window.electronAPI.jobsClear('tk-bad')`); await pause(300)
   await evalJS(`document.querySelector('[data-back]')?.click()`); await pause(800)
 
   // 6.96 السمةُ واللغةُ من أعلى النافذة
@@ -348,7 +360,9 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
     const w = new WebSocket(first.webSocketDebuggerUrl)
     await new Promise(r => w.addEventListener('open', r))
     const run = expression => new Promise(r => { w.addEventListener('message', function h(e) { const m = JSON.parse(e.data); if (m.id === 1) { w.removeEventListener('message', h); r(m.result?.result?.value) } }); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, returnByValue: true } })) })
-    const bar = await until(() => run(`document.querySelector('[role=progressbar]') ? document.body.innerText : ''`))
+    const text = () => run(`document.querySelector('[role=progressbar]') ? document.body.innerText : ''`)
+    // السرعةُ تظهرُ بعدَ قياسَينِ لا مع أوّلِ رسم
+    const bar = await until(async () => { const v = await text(); return /\/s/.test(v || '') && v }, 10000) || await text()
     check('the window shows size and speed', /MB/.test(bar || '') && /\/s/.test(bar || ''), JSON.stringify(String(bar).slice(0, 120)))
     run('window.electronAPI.close(); 0')
   }
@@ -380,6 +394,98 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
     const n = await new Promise(r => { w.addEventListener('message', e => r(JSON.parse(e.data).result?.result?.value)); w.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: `document.querySelector('[data-status=done]')?.querySelectorAll('button').length || 0` } })) })
     w.close(); return n >= 3 })))
 
+  // 7.1ب2 المشغّلُ في المهمّة: تقديمٌ وترجيعٌ، وتنقُّلٌ بينَ ملفّاتِها
+  const videoDir = (await evalJS(`window.electronAPI.listDirs().then(d => d.video.path)`)).value
+  fs.mkdirSync(videoDir, { recursive: true })
+  const clips = [1, 2].map(n => path.join(videoDir, `clip${n}.mp4`))
+  const pv = await evalJS(`window.electronAPI.runCommand({ jobId: 't-preview', kind: 'video', title: 'two clips', jobs: ${JSON.stringify(clips)}.map(outFile =>
+    ({ bin: 'ffmpeg', outFile, args: ['-f', 'lavfi', '-i', 'testsrc=duration=40:size=320x240:rate=5', '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-y', outFile] })) }).then(r => r.files.length)`)
+  await evalJS(`document.querySelector('[data-side=tasks]')?.click()`)
+  const card = `document.querySelector('[data-job=t-preview]')`
+  await waitFor(`!!${card}`, 8000)
+  await evalJS(`[...${card}.querySelectorAll('button')].find(b => b.querySelector('.lucide-play')).click()`)
+  const ready = await waitFor(`${card}.querySelector('video')?.readyState >= 2`, 15000)
+  check('a task with several files opens the first in the player', pv.value === 2 && ready)
+  const clock = async () => (await evalJS(`${card}.querySelector('video').currentTime`)).value
+  await evalJS(`${card}.querySelector('video').pause(); ${card}.querySelector('[data-forward]').click()`)
+  const fwd = await clock()
+  await evalJS(`${card}.querySelector('[data-forward]').click(); ${card}.querySelector('[data-back]').click()`)
+  const back = await clock()
+  check('forward and back move ten seconds', fwd >= 10 && fwd < 20 && Math.abs(back - fwd) < 1, `${fwd} ${back}`)
+  await evalJS(`${card}.querySelector('video').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft', bubbles: true, cancelable: true }))`)
+  check('the left arrow goes back too', (await clock()) < 5)
+  const name = `${card}.querySelector('[data-name]').dataset.name`
+  check('the title shows on interaction then fades', (await evalJS(name)).value === 'on' && await waitFor(`${name} === 'off'`, 6000))
+  await evalJS(`${card}.querySelector('[data-forward]').click()`)
+  check('and shows again on the next one', await waitFor(`${name} === 'on'`, 2000))
+  check('there is no previous before the first', (await evalJS(`${card}.querySelector('[data-prev]').disabled`)).value === true)
+  await shot('preview')
+  await evalJS(`${card}.querySelector('[data-next]').click()`)
+  check('next opens the second file', await waitFor(`${card}.querySelector('[data-preview="1"] video')?.src.endsWith('clip2.mp4') && ${card}.querySelector('[data-next]').disabled`, 5000))
+  await evalJS(`${card}.querySelector('[data-prev]').click()`)
+  await waitFor(`${card}.querySelector('[data-preview="0"] video')?.readyState >= 2`, 8000)
+  // إكمالُ المشاهدة: يُغلَقُ المشغّلُ عندَ الثانيةِ 20 فيعودُ إليها، وإلى الملفِّ نفسِه
+  const openClose = `[...${card}.querySelectorAll('button')].find(b => b.className.includes('bg-gmd-600') && !b.closest('[data-preview]')).click()`
+  await evalJS(`(v => { v.pause(); v.currentTime = 20 })(${card}.querySelector('video'))`)
+  await pause(500); await evalJS(openClose)
+  await waitFor(`!${card}.querySelector('video')`, 3000)
+  await evalJS(openClose)
+  await waitFor(`${card}.querySelector('video')?.readyState >= 2 && !!${card}.querySelector('[data-resumed]')`, 8000)
+  const kept = await clock()
+  check('reopening the player resumes where it stopped', kept >= 19 && kept < 30, String(kept))
+  await shot('resumed')
+  await evalJS(`${card}.querySelector('[data-resumed] button').click()`)
+  check('and can start over', (await clock()) < 5)
+  await evalJS(`${card}.querySelector('[data-next]').click()`)
+  await waitFor(`${card}.querySelector('[data-preview="1"] video')?.readyState >= 2`, 8000)
+  await evalJS(openClose); await waitFor(`!${card}.querySelector('video')`, 3000); await evalJS(openClose)
+  check('a playlist reopens at the file being watched', await waitFor(`!!${card}.querySelector('[data-preview="1"] video')`, 5000))
+  await evalJS(`${card}.querySelector('[data-prev]').click()`)
+  await waitFor(`${card}.querySelector('[data-preview="0"] video')?.readyState >= 2`, 8000)
+  await evalJS(`(v => { v.currentTime = 39.5; v.play() })(${card}.querySelector('video'))`)
+  check('when one ends the next starts', await waitFor(`!!${card}.querySelector('[data-preview="1"]')`, 10000))
+  // النقرُ على ملفٍّ في قائمةِ المهمّةِ يُشغِّلُه هنا
+  if (!(await evalJS(`!!${card}.querySelector('[data-item]')`)).value) {
+    await evalJS(`[...${card}.querySelectorAll('button')].find(b => b.querySelector('.lucide-info')).click()`)
+    await waitFor(`!!${card}.querySelector('[data-item]')`, 3000)
+  }
+  await evalJS(`${card}.querySelectorAll('[data-item]')[0].click()`)
+  check('clicking a file of the task plays it inside', await waitFor(`${card}.querySelector('[data-preview="0"] video')?.src.endsWith('clip1.mp4')`, 5000))
+  await shot('item')
+  // فيديو المعرضِ في المشغّلِ نفسِه
+  await evalJS(`document.querySelector('[data-side=gallery]')?.click()`)
+  await waitFor(`[...document.querySelectorAll('.glass-panel.cursor-pointer')].some(e => e.textContent.includes('clip1.mp4'))`, 8000)
+  await evalJS(`[...document.querySelectorAll('.glass-panel.cursor-pointer')].find(e => e.textContent.includes('clip1.mp4'))?.click()`)
+  check('a gallery video opens in the built-in player', await waitFor(`document.querySelector('[data-watch] video')?.src.endsWith('clip1.mp4')`, 5000))
+  await shot('gallery-watch')
+  await evalJS(`document.querySelector('[data-watch] [aria-label]')?.click(); document.querySelector('[data-watch]')?.click()`)
+  check('and closes', await waitFor(`!document.querySelector('[data-watch]')`, 3000))
+  // مجلَّدُ قائمةٍ في المعرضِ يُشغَّلُ كلُّه بزرٍّ واحد
+  fs.mkdirSync(path.join(videoDir, 'serial'), { recursive: true })
+  clips.forEach(c => fs.copyFileSync(c, path.join(videoDir, 'serial', path.basename(c))))
+  await evalJS(`document.querySelector('[data-side=menu]')?.click()`); await pause(500)
+  await evalJS(`document.querySelector('[data-side=gallery]')?.click()`)
+  await waitFor(`!!document.querySelector('[data-play-all]')`, 8000)
+  await evalJS(`document.querySelector('[data-play-all]')?.click()`)
+  check('a playlist folder plays whole from the gallery', await waitFor(`document.querySelector('[data-watch] video')?.src.endsWith('serial/clip1.mp4') && !document.querySelector('[data-watch] [data-next]').disabled`, 5000))
+  await evalJS(`document.querySelector('[data-watch]')?.click()`)
+  // داخلَ القائمة: تشغيلُها كلِّها، ولكلِّ مقطعٍ تشغيلٌ ومشاركة
+  await evalJS(`document.querySelector('[data-play-all]').closest('.glass-panel').click()`)
+  await waitFor(`document.querySelectorAll('[data-row=play]').length === 2 && !!document.querySelector('[data-start-all]')`, 5000)
+  await shot('gallery-list')
+  await evalJS(`document.querySelectorAll('[data-row=play]')[1].click()`)
+  check('a row of the playlist has its own play button', await waitFor(`document.querySelector('[data-watch] video')?.src.endsWith('serial/clip2.mp4')`, 5000))
+  await evalJS(`document.querySelector('[data-watch]')?.click()`)
+  await evalJS(`document.querySelectorAll('[data-row=share]')[0].click()`)
+  check('and its own share panel', await waitFor(`document.querySelectorAll('[data-sharing] button').length > 1`, 5000))
+  await shot('gallery-share')
+  await evalJS(`document.querySelector('[data-sharing]')?.click()`)
+  await evalJS(`document.querySelector('[data-start-all]').click()`)
+  check('the open playlist plays whole', await waitFor(`!!document.querySelector('[data-watch] video') && !!document.querySelector('[data-watch] [data-next]')`, 5000))
+  await evalJS(`document.querySelector('[data-watch]')?.click()`)
+  await evalJS(`window.electronAPI.jobsClear('t-preview')`)
+  await evalJS(`document.querySelector('[data-side=menu]')?.click()`)
+
   // 7.1ج الجسرُ مع المتصفّح
   const bridge = (origin, p, b = {}) => new Promise(resolve => {
     const r = http.request({ host: '127.0.0.1', port: +process.env.GMD_BRIDGE_PORT, path: p, method: 'POST', headers: { Origin: origin, 'Content-Type': 'application/json' } },
@@ -409,7 +515,7 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   const refused = await evalJS(`window.electronAPI.runCommand({ title: 'x', jobs: [{ bin: 'bash', args: ['-c', 'echo pwned'] }] })`)
   check('run-command refuses a program outside the allowlist', refused.value?.success === false && /refused/.test(refused.value?.output || ''))
   const root = await evalJS(`window.electronAPI.galleryList(['/'])`)
-  check('the gallery refuses the filesystem root', Array.isArray(root.value) && root.value.length === 0)
+  check('the gallery refuses the filesystem root', Array.isArray(root.value) && root.value.every(e => e.path.startsWith(path.dirname(videoDir) + path.sep)), `${root.value?.length}`)
   const ext = await evalJS(`window.electronAPI.openExternal('file:///etc/passwd')`)
   check('open-external refuses non-web schemes', ext.value === false)
   const trav = await evalJS(`window.electronAPI.updateInstall('/etc/passwd')`)

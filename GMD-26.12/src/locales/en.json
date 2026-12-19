@@ -377,6 +377,8 @@
     "moveUp": "Move up",
     "moveDown": "Move down",
     "playAll": "Play the whole playlist",
+    "playList": "Play list",
+    "playChosen": "Play selected",
     "itemCount": "{{n}} items",
     "clip": "Trim this clip",
     "reveal": "Show in folder",
@@ -404,7 +406,15 @@
     "empty": "Nothing is loaded. Pick an audio file from the gallery.",
     "volume": "Volume",
     "mute": "Mute",
-    "unmute": "Unmute"
+    "unmute": "Unmute",
+    "back10": "Back 10 seconds",
+    "forward10": "Forward 10 seconds",
+    "full": "Full screen",
+    "exitFull": "Exit full screen",
+    "resumed": "Resumed at",
+    "restart": "Start over",
+    "continue": "Continue",
+    "otherApp": "Open in another app"
   },
   "already": {
     "title": "Already downloaded",
@@ -491,6 +501,11 @@
     "info_folder": "Folder",
     "info_link": "Link",
     "item": "Item",
+    "ready": "Done",
+    "dismissed": "Removed from the list: {{n}} — files are kept",
+    "restore": "Restore removed ({{n}})",
+    "restoreTip": "Brings back what was last removed from the list, while GMD stays open",
+    "undo": "Undo",
     "file": "File",
     "files": "{{n}} files",
     "left": "Left",
@@ -542,7 +557,7 @@
     "already-ok": "It already plays on every device. Nothing to convert.",
     "convert-failed": "Downloaded, but conversion failed. The file was kept as is.",
     "interrupted": "Stopped when the app closed.",
-    "partial": "Some playlist items were not downloaded.",
+    "partial": "Some playlist items were not downloaded. Retry fetches only the missing ones.",
     "no-audio": "This clip has no audio."
   },
   "jobError": {

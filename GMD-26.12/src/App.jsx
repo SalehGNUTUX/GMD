@@ -19,6 +19,7 @@ import Settings from './components/Settings'
 import History from './components/History'
 import Tasks from './components/Tasks'
 import Shrink from './components/Shrink'
+import UndoDismiss from './components/UndoDismiss'
 import ProgressModal from './components/ProgressModal'
 import ResultModal from './components/ResultModal'
 import { AlertTriangle, ArrowUpCircle, X, Loader2 } from 'lucide-react'
@@ -528,6 +529,8 @@ function App() {
       {currentTrack && currentView !== 'player' && (
         <PlayerBar player={playerApi} onOpen={() => setCurrentView('player')} />
       )}
+
+      <UndoDismiss raised={!!currentTrack && currentView !== 'player'} />
 
       {/* Modals */}
       <AnimatePresence>

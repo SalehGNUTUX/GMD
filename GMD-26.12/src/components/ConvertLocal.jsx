@@ -4,7 +4,8 @@ import { motion } from 'framer-motion'
 import { FileAudio, Film, RefreshCw, File, Image, Plus, X, Sliders, ChevronDown } from 'lucide-react'
 import { readSettings } from '../settings'
 import SavePath from './SavePath'
-import { JobList, baseName } from './JobCard'
+import { JobList } from './JobCard'
+import { baseName } from '../library'
 
 const videoFormats = [
   { id: 'mp4',  label: 'MP4',  type: 'video', defaultOpts: '-c:v libx264 -crf 20 -c:a aac -b:a 160k',

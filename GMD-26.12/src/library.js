@@ -87,6 +87,7 @@ export function positionOf(filePath, duration) {
 
 export function savePosition(filePath, seconds) {
   const all = read(POSITIONS_KEY, {})
+  delete all[filePath]      // يعودُ إلى آخرِ الترتيب: الأقدمُ مشاهدةً هو ما يُسقَط
   all[filePath] = Math.floor(seconds)
   // الذاكرةُ لا تنتفخُ بلا حدّ: يُبقى على آخرِ مئتَي مقطعٍ سُمِعَت
   const keys = Object.keys(all)
@@ -99,6 +100,23 @@ export function clearPosition(filePath) {
   delete all[filePath]
   write(POSITIONS_KEY, all)
 }
+
+/** أيُّ ملفٍّ من القائمةِ كانَ يُشاهَد؟ ومفتاحُها أوّلُ ملفّاتِها. */
+const WATCHING_KEY = 'gmd-watching'
+export function watchingIn(files) {
+  const i = files.indexOf(read(WATCHING_KEY, {})[files[0]])
+  return i < 0 ? 0 : i
+}
+export function setWatching(files, i) {
+  const all = read(WATCHING_KEY, {})
+  delete all[files[0]]
+  if (i > 0) all[files[0]] = files[i]
+  const keys = Object.keys(all)
+  for (const k of keys.slice(0, Math.max(0, keys.length - 100))) delete all[k]
+  write(WATCHING_KEY, all)
+}
+
+export const baseName = p => String(p || '').split('/').pop()
 
 // ── أدواتُ عرض ──────────────────────────────────────────────────────────────
 export function formatSize(bytes) {

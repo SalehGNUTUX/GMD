@@ -6,11 +6,11 @@ import {
 } from 'lucide-react'
 import { bytes, clock, percentText, stamp } from '../format'
 import { categoryOf, extOf } from '../fileKinds'
-import { mediaUrl } from '../library'
+import { baseName, positionOf, watchingIn } from '../library'
+import Preview from './MediaPreview'
 import { errorLine } from '../history'
 import { isLive, useDirs } from '../hooks'
 
-export const baseName = p => String(p || '').split('/').pop()
 const dirName = p => String(p || '').replace(/\/[^/]*$/, '')
 
 function Action({ icon: Icon, label, onClick, tone = '', title, ...rest }) {
@@ -43,7 +43,7 @@ function Stages({ job }) {
   )
 }
 
-function Share({ file }) {
+export function Share({ file }) {
   const { t } = useTranslation()
   const [targets, setTargets] = useState([])
   const [said, setSaid] = useState('')
@@ -70,20 +70,12 @@ function Share({ file }) {
   )
 }
 
-function Preview({ file }) {
-  const type = categoryOf(extOf(file))
-  const src = mediaUrl(file)
-  if (type === 'video') return <video src={src} controls autoPlay className="w-full max-h-[60vh] rounded-xl bg-black" />
-  if (type === 'audio') return <audio src={src} controls autoPlay className="w-full" />
-  return <img src={src} alt={baseName(file)} className="max-h-[60vh] mx-auto rounded-xl" />
-}
-
 const host = url => { try { return new URL(url).hostname.replace(/^www\./, '') } catch { return '' } }
 const CODECS = { h264: 'H.264', hevc: 'H.265', av1: 'AV1', vp9: 'VP9', vp8: 'VP8', aac: 'AAC', opus: 'Opus', mp3: 'MP3', flac: 'FLAC', vorbis: 'Vorbis' }
 const codec = c => CODECS[c] || String(c || '').toUpperCase()
 
 /** كلُّ ما يُعرَفُ عن المهمّة. وما لا قيمةَ له لا يظهرُ بخانةٍ فارغة. */
-function Details({ job, type, folder }) {
+function Details({ job, type, folder, onItem, showing }) {
   const { t } = useTranslation()
   const a = job.about || {}
   const took = job.endedAt ? (job.endedAt - job.startedAt) / 1000 : 0
@@ -115,8 +107,9 @@ function Details({ job, type, folder }) {
       {job.files.length > 1 && (
         <ul className="max-h-48 overflow-y-auto space-y-1 text-xs">
           {job.files.map(f => (
-            <li key={f}><button onClick={() => window.electronAPI.galleryOpen(f)} title={t('files.open')} dir="auto"
-              className="w-full truncate text-start px-2 py-1 rounded-lg text-dark-200 hover:bg-dark-800 hover:text-white">{baseName(f)}</button></li>
+            <li key={f}><button onClick={() => onItem(f)} title={t('job.play')} aria-current={showing === f || undefined} data-item
+              className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-lg hover:bg-dark-800 hover:text-white ${showing === f ? 'bg-gmd-600/30 text-white' : 'text-dark-200'}`}>
+              <Play className={`w-3.5 h-3.5 flex-shrink-0 ${showing === f ? 'text-gmd-300' : 'text-dark-400'}`} /><span dir="auto" className="flex-1 truncate text-start">{baseName(f)}</span></button></li>
           ))}
         </ul>
       )}
@@ -133,12 +126,16 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
   const dirs = useDirs()
   const [panel, setPanel] = useState(null)      // 'share' | 'preview' | 'error'
   const [output, setOutput] = useState('')
+  const [item, setItem] = useState(null)        // ما نُقِرَ في قائمةِ الملفّات: `{ file }` جديدٌ لكلِّ نقرة
+  const [showing, setShowing] = useState('')
   const [copied, setCopied] = useState(false)
   const copyLink = () => { navigator.clipboard.writeText(job.url); setCopied(true); setTimeout(() => setCopied(false), 2000) }
   const live = isLive(job)
   const file = job.files[0] || ''
   const type = file ? categoryOf(extOf(file)) : ''
   const previewable = ['video', 'audio', 'images'].includes(type)
+  const shows = job.files.filter(f => ['video', 'audio', 'images'].includes(categoryOf(extOf(f))))
+  const watched = job.status === 'done' && previewable && panel !== 'preview' && (watchingIn(shows) > 0 || positionOf(shows[0], 0) > 0)
   const folder = job.savePath || dirName(file)
   const pinnable = job.status === 'done' && file && dirs && dirs[type]?.path !== folder
 
@@ -146,7 +143,12 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
     if (job.status === 'failed') window.electronAPI.jobOutput(job.jobId).then(o => setOutput(o || ''))
   }, [job.status])
 
-  const toggle = p => { const next = panel === p ? null : p; setPanel(next); onPreview?.(next === 'preview') }
+  const toggle = p => { const next = panel === p ? null : p; setPanel(next); setItem(null); setShowing(''); onPreview?.(next === 'preview') }
+  /** نقرةٌ على ملفٍّ من القائمة: يُشغَّلُ هنا، وما لا يُعايَنُ يفتحُه النظام. */
+  const openItem = f => {
+    if (!shows.includes(f)) { window.electronAPI.galleryOpen(f); return }
+    setItem({ file: f }); setPanel('preview'); onPreview?.(true)
+  }
   const known = live && job.percent !== null && job.percent !== undefined
   const width = job.status === 'done' ? 100 : known ? Math.min(100, job.percent) : 0
 
@@ -164,13 +166,14 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
           </div>
           <div className="text-sm text-dark-300">{t(`phase.${job.phase}`)}
             {job.itemCount > 1 && job.item > 0 && live && <> · {t('job.item')} <span dir="ltr">{job.item}/{job.itemCount}</span></>}
+            {job.itemCount > 1 && job.ready > 0 && job.status !== 'done' && <> · {t('job.ready')} <span dir="ltr">{job.ready}/{job.itemCount}</span></>}
             {job.jobCount > 1 && live && <> · {t('job.file')} <span dir="ltr">{job.jobIndex}/{job.jobCount}</span></>}
             {job.status === 'done' && job.files.length > 1 && <> · {t('job.files', { n: job.files.length })}</>}
           </div>
         </div>
         {known && <span dir="ltr" className="font-mono text-lg font-semibold text-gmd-100 tabular-nums">{percentText(job.percent)}</span>}
         {!live && !mini && (
-          <button onClick={() => window.electronAPI.jobsClear(job.jobId)} title={t('job.dismiss')} aria-label={t('job.dismiss')}
+          <button onClick={() => window.electronAPI.jobsDismiss([job.jobId])} data-dismiss title={t('job.dismiss')} aria-label={t('job.dismiss')}
             className="p-1 rounded-lg text-dark-400 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
         )}
       </div>
@@ -193,7 +196,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       )}
       <Stages job={job} />
 
-      {(full || panel === 'info') && <Details job={job} type={type} folder={folder} />}
+      {(full || panel === 'info') && <Details job={job} type={type} folder={folder} onItem={openItem} showing={showing} />}
       {job.status === 'done' && (
         <div className="text-xs text-dark-300 space-y-1">
           {!full && panel !== 'info' && <p dir="ltr" className="break-all text-start">{folder}</p>}
@@ -212,9 +215,10 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       <div className="flex flex-wrap gap-2">
         {live && <Action icon={XCircle} label={t('common.cancel')} onClick={() => window.electronAPI.cancelCommand(job.jobId)}
           tone="border-red-800/60 bg-red-950/40 text-red-300 hover:border-red-500" />}
+        {job.status !== 'done' && job.folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(job.folder)} />}
         {job.status === 'done' && file && (
           <>
-            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : 'job.play')} onClick={() => toggle('preview')}
+            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : watched ? 'player.continue' : 'job.play')} onClick={() => toggle('preview')}
               tone="border-gmd-500 bg-gmd-600 text-white hover:bg-gmd-500" />}
             <Action icon={ExternalLink} label={t('job.open')} title={t('files.open')} onClick={() => window.electronAPI.galleryOpen(file)} />
             <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.galleryReveal(file)} />
@@ -223,7 +227,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
         )}
         {job.status === 'done' && !file && folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(folder)} />}
         {pinnable && <Action icon={Pin} label={t('folder.pin', { type: t(`files.cat_${type}`) })} title={t('folder.pinTip')} onClick={() => window.electronAPI.setDir(type, folder)} />}
-        {['failed', 'cancelled'].includes(job.status) && <Action icon={RotateCcw} label={t(job.note === 'interrupted' && !job.kind.startsWith('local') ? 'job.resume' : 'job.retry')} onClick={() => window.electronAPI.retryJob(job.jobId)} />}
+        {(['failed', 'cancelled'].includes(job.status) || (job.status === 'done' && job.note === 'partial')) && <Action icon={RotateCcw} label={t(job.note === 'interrupted' && !job.kind.startsWith('local') ? 'job.resume' : 'job.retry')} onClick={() => window.electronAPI.retryJob(job.jobId)} />}
         {job.status === 'failed' && <Action icon={FileText} label={t('job.details')} onClick={() => toggle('error')} />}
         {!full && <Action icon={Info} label={t('job.info')} onClick={() => toggle('info')} />}
         {job.url && !mini && <Action icon={copied ? Check : Link2} label={t(copied ? 'job.linkCopied' : 'job.copyLink')} onClick={copyLink} />}
@@ -232,7 +236,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       </div>
 
       {panel === 'share' && file && <Share file={file} />}
-      {panel === 'preview' && file && <Preview file={file} />}
+      {panel === 'preview' && file && <Preview files={shows} pick={item} onAt={setShowing} />}
       {panel === 'error' && <pre dir="ltr" className="max-h-40 overflow-auto rounded-xl bg-dark-950 p-3 text-xs text-red-200 whitespace-pre-wrap break-all select-text">{output.slice(-4000)}</pre>}
     </div>
   )

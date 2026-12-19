@@ -54,6 +54,10 @@ contextBridge.exposeInMainWorld('electronAPI', {
   openMini:   (id) => ipcRenderer.invoke('mini-open', id),
   onJobState:    on('job-state'),
   onJobsCleared: on('jobs-cleared'),
+  jobsDismiss: (ids) => ipcRenderer.invoke('jobs-dismiss', ids),
+  jobsPutBack: (token) => ipcRenderer.invoke('jobs-put-back', token),
+  jobsLastDismissed: () => ipcRenderer.invoke('jobs-last-dismissed'),
+  onJobsDismissed: on('jobs-dismissed'),
   onNavigate:    on('navigate'),
 
   // إعداداتُ main والمجلَّداتُ الافتراضيّةُ بالنوع

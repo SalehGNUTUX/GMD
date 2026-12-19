@@ -1,11 +1,14 @@
+import { createPortal } from 'react-dom'
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
 import {
   ArrowLeft, Check, Film, FolderOpen, Library, ListMusic, ListPlus, Music,
-  PlayCircle, Scissors, Trash2, Pencil, ChevronUp, ChevronDown, X, RefreshCw,
+  PlayCircle, Play, Share2, ExternalLink, Scissors, Trash2, Pencil, ChevronUp, ChevronDown, X, RefreshCw,
 } from 'lucide-react'
 import Thumb from './Thumb'
+import MediaPreview from './MediaPreview'
+import { Share } from './JobCard'
 import {
   loadPlaylists, createPlaylist, addToPlaylist, removeFromPlaylist,
   movePlaylistItem, renamePlaylist, deletePlaylist, formatSize,
@@ -73,6 +76,9 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const [watch, setWatch] = useState(null)      // الفيديو المفتوحُ في المشغّل، وما حولَه في العرضِ نفسِه
+  const watching = useRef('')
+  const [sharing, setSharing] = useState(null)  // المقطعُ المفتوحةُ لوحةُ مشاركتِه
   const openPlaylist = playlists.find(p => p.id === openUser) || null
 
   /** المعروضُ الآن: قائمةُ مستخدمٍ بترتيبِها، أو مجلَّدُ تنزيلٍ، أو مفرداتُ التبويب. */
@@ -176,6 +182,17 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
     setSelected([])
   }
 
+  /** مقطعٌ من العرضِ الحاليِّ في مشغّلِه، وما بعدَه يليه. */
+  const start = entry => {
+    if (entry.isAudio) play(list, list.indexOf(entry))
+    else setWatch({ file: entry.path, files: list.filter(e => !e.isAudio).map(e => e.path), pick: { file: entry.path } })
+  }
+  /** القائمةُ كلُّها، أو المحدَّدُ منها إن حُدِّدَ شيء. */
+  const startAll = () => {
+    const q = chosen.length ? chosen : visible
+    audioTab ? play(q, 0) : watchAll(q)
+  }
+
   const Row = ({ entry, index }) => {
     const isSelected = selected.includes(entry.path)
     return (
@@ -184,8 +201,7 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
                     ${isSelected ? 'border-gmd-500/60 bg-gmd-500/10' : 'hover:bg-dark-700/60'}`}
         onClick={() => {
           if (selected.length) { toggle(entry.path); return }
-          if (entry.isAudio) play(list, list.indexOf(entry))
-          else window.electronAPI.galleryOpen(entry.path)
+          start(entry)
         }}
       >
         <button
@@ -236,6 +252,10 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
             </button>
           </div>
         )}
+        {[[Play, 'job.play', () => start(entry), 'play'], [Share2, 'job.share', () => setSharing(entry), 'share'], [ExternalLink, 'player.otherApp', () => window.electronAPI.galleryOpen(entry.path), 'open']].map(([Icon, label, act, id]) => (
+          <button key={id} data-row={id} title={t(label)} aria-label={t(label)} onClick={e => { e.stopPropagation(); act() }}
+            className={`p-1.5 rounded-lg hover:text-white hover:bg-dark-700 flex-shrink-0 ${id === 'play' ? 'text-gmd-300' : 'text-dark-400'}`}><Icon className="w-4 h-4" /></button>
+        ))}
         <button
           title={t('gallery.reveal')}
           onClick={e => { e.stopPropagation(); window.electronAPI.galleryReveal(entry.path) }}
@@ -245,6 +265,12 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
         </button>
       </div>
     )
+  }
+
+  /** قائمةُ فيديو كلُّها في المشغّل، من حيثُ توقّفَ صاحبُها. */
+  const watchAll = entries => {
+    const files = entries.map(e => e.path)
+    setWatch({ file: files[0], files, pick: null })
   }
 
   const FolderCard = ({ name, entries, isAudio, onOpen, onRename, onDelete }) => (
@@ -261,9 +287,9 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
           {entries.length > 0 && ' - ' + formatSize(entries.reduce((a, e) => a + e.size, 0))}
         </div>
       </div>
-      {isAudio && entries.length > 0 && (
-        <button title={t('gallery.playAll')}
-          onClick={e => { e.stopPropagation(); play(entries, 0) }}
+      {entries.length > 0 && (
+        <button title={t('gallery.playAll')} data-play-all
+          onClick={e => { e.stopPropagation(); isAudio ? play(entries, 0) : watchAll(entries) }}
           className="p-1.5 rounded-lg text-gmd-400 hover:bg-dark-700 flex-shrink-0">
           <PlayCircle className="w-5 h-5" />
         </button>
@@ -287,6 +313,28 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
 
   return (
     <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} className="space-y-5">
+      {sharing && createPortal(
+        <div role="dialog" aria-modal="true" data-sharing onClick={() => setSharing(null)} onKeyDown={e => { if (e.key === 'Escape') setSharing(null) }}
+          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-6">
+          <div onClick={e => e.stopPropagation()} className="glass-panel !bg-dark-900 p-4 w-full max-w-xl space-y-3">
+            <div className="flex items-center gap-2">
+              <p dir="auto" className="flex-1 truncate text-start text-sm">{sharing.name}</p>
+              <button autoFocus onClick={() => setSharing(null)} title={t('common.close')} aria-label={t('common.close')} className="p-2 rounded-lg text-dark-300 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
+            </div>
+            <Share file={sharing.path} />
+          </div>
+        </div>, document.body)}
+      {watch && createPortal(
+        <div role="dialog" aria-modal="true" data-watch onClick={() => setWatch(null)} onKeyDown={e => { if (e.key === 'Escape' && !document.fullscreenElement) setWatch(null) }}
+          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6">
+          <div onClick={e => e.stopPropagation()} className="glass-panel !bg-dark-900 p-4 w-full max-w-4xl space-y-2">
+            <div className="flex justify-end gap-1">
+              <button onClick={() => { window.electronAPI.galleryOpen(watching.current || watch.file); setWatch(null) }} className="px-3 py-1.5 rounded-lg text-sm text-dark-300 hover:text-white hover:bg-dark-700">{t('player.otherApp')}</button>
+              <button autoFocus onClick={() => setWatch(null)} title={t('common.close')} aria-label={t('common.close')} className="p-2 rounded-lg text-dark-300 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
+            </div>
+            <MediaPreview files={watch.files} pick={watch.pick} onAt={f => { watching.current = f }} />
+          </div>
+        </div>, document.body)}
       <div className="flex items-center gap-3 mb-6">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center">
           <Library className="w-5 h-5 text-white" />
@@ -326,6 +374,11 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
               ? t('gallery.selected', { n: selected.length })
               : t('gallery.count', { n: list.length })}
           </span>
+          {visible.length > 0 && (
+            <button className="btn-primary px-3 py-2 text-sm flex items-center gap-2" data-start-all onClick={startAll}>
+              <Play className="w-4 h-4" />{t(chosen.length ? 'gallery.playChosen' : 'gallery.playList')}
+            </button>
+          )}
           <button className="btn-secondary px-3 py-2 text-sm"
             onClick={() => setSelected(selected.length === list.length ? [] : list.map(e => e.path))}>
             {selected.length === list.length && list.length > 0

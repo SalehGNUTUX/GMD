@@ -1,7 +1,7 @@
 import React from 'react'
 import { useTranslation } from 'react-i18next'
 import { motion } from 'framer-motion'
-import { AudioLines, Library, Pause, Play, SkipBack, SkipForward } from 'lucide-react'
+import { AudioLines, Library, Pause, Play, RotateCcw, RotateCw, SkipBack, SkipForward } from 'lucide-react'
 import Thumb from './Thumb'
 import VolumeControl from './VolumeControl'
 import { clockOf } from '../library'
@@ -82,10 +82,16 @@ function Player({ setCurrentView, player }) {
           <button onClick={previous} className="p-2 text-dark-300 hover:text-white" title={t('player.previous')}>
             <SkipBack className="w-7 h-7" />
           </button>
+          <button onClick={() => seek(Math.max(0, position - 10))} className="p-2 text-dark-300 hover:text-white" title={t('player.back10')}>
+            <RotateCcw className="w-6 h-6" />
+          </button>
           <button onClick={toggle}
             className="w-16 h-16 rounded-full bg-gmd-500 hover:bg-gmd-400 text-white flex items-center justify-center"
             title={playing ? t('player.pause') : t('player.play')}>
             {playing ? <Pause className="w-7 h-7" /> : <Play className="w-7 h-7" />}
+          </button>
+          <button onClick={() => seek(Math.min(duration || position, position + 10))} className="p-2 text-dark-300 hover:text-white" title={t('player.forward10')}>
+            <RotateCw className="w-6 h-6" />
           </button>
           <button onClick={next} disabled={index + 1 >= queue.length}
             className="p-2 text-dark-300 hover:text-white disabled:opacity-30" title={t('player.next')}>
