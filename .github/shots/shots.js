@@ -68,6 +68,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
   await step('extra', async () => { await go('extra'); await js(`document.querySelector('[data-extra=TEXT]').click()`); await type('https://example.org/watch?v=atlas'); await js(`document.querySelector('[data-run]').click()`); await until(`!!document.querySelector('[data-media-text]')`); await js(`document.querySelector('[data-media-text]').scrollIntoView({ block: 'end' })`); await shot('extra') })
   await step('files', async () => { for (const f of ['gnu-manifesto.pdf', 'wallpapers.zip', 'gmd-logo.png', 'notes.odt']) await file(f); await go('files'); await shot('files', 1500) })
   await step('gallery', async () => {
+    for (const f of fs.readdirSync(dirs.audio.path)) if (/\(1\)/.test(f)) fs.rmSync(path.join(dirs.audio.path, f))
     await go('gallery'); await shot('gallery', 5000); await js(`${row('رحلة في الطبيعة')}.click()`); await shot('gallery-list', 3000)
     await js(`document.querySelectorAll('[data-row=play]')[1].click()`); await until(`document.querySelector('[data-watch] video')?.readyState >= 3`); await js(`document.querySelector('[data-watch] video').currentTime = 42`); await shot('watch', 1200)
     await js(`document.querySelector('[data-watch-close]').click()`); await js(`document.querySelector('main .btn-secondary.px-3').click()`); await sleep(600)
