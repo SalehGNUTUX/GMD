@@ -1,6 +1,6 @@
 name: لقطات الموقع
 
-# كلُّ الأقسامِ بمادّةِ عرضٍ مرسومة، للموقعِ والمقطعِ الترويجيّ. يدويّاً أو بدفعٍ إلى فرعِ shots-*
+# كلُّ الأقسامِ بمادّةِ عرضٍ مرسومة، للموقعِ والمقطعِ الترويجيّ. يدويّاً أو بدفعٍ إلى فرعِ shots-* ، وبالإنجليزيّةِ إلى shots-en-*
 on:
   push:
     branches: ['shots-*']
@@ -22,6 +22,7 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - name: الأدوات والمادّة
         run: |
+          ${{ startsWith(github.ref_name, 'shots-en') }} && python3 .github/shots/en.py .github/shots/{shots.js,wins.js,media.py,yt-dlp,page.html}
           sudo apt-get update -q && sudo apt-get install -yq ffmpeg xvfb python3-pil python3-numpy fonts-noto-core
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           /usr/bin/python3 .github/shots/media.py /tmp/demo
