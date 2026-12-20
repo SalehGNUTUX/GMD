@@ -17,6 +17,17 @@ body{font-family:'UA',sans-serif;color:#F4F4F6;position:relative}
 #phone img{border-radius:44px}
 #land{width:1000px;height:450px;border-radius:56px;border:11px solid #1d1d22;box-shadow:0 0 0 2px #4a4a55,0 50px 110px -10px #000;background:#000}
 #land img{border-radius:44px}
+#web{width:1600px;height:1000px;border-radius:18px;box-shadow:0 0 0 1.5px #3a3a44,0 60px 120px -20px #000;background:#26262c}
+#web .top{position:absolute;inset:0 0 auto;height:84px;display:flex;align-items:center;gap:26px;padding:0 30px}
+#web .top svg{width:30px;height:30px;fill:none;stroke:#b9b9c4;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#web .adr{flex:1;height:54px;border-radius:27px;background:#15151a;color:#d6d6de;font-size:26px;display:flex;align-items:center;justify-content:flex-end;padding:0 28px;direction:rtl}
+#web .ico{position:relative;width:48px;height:48px}#web .ico img{position:static;width:48px;height:48px;border-radius:11px}
+#web .ico u{position:absolute;right:-9px;bottom:-9px;min-width:25px;height:25px;border-radius:7px;background:#a82828;color:#fff;font-size:19px;line-height:25px;text-align:center;text-decoration:none}
+#page{position:absolute;left:0;top:84px;width:1600px;height:916px;background-size:cover}
+#pop{left:26px;top:92px;width:640px;border-radius:14px;overflow:hidden;box-shadow:0 0 0 2px #4a4a55,0 34px 70px -8px rgba(0,0,0,.75);transform-origin:30px 0;background:#121212}
+#pop i{position:absolute;inset:0}#pop img{position:absolute;left:0;top:0;width:640px;height:auto;display:block}
+#cur{width:54px;height:54px;z-index:9}#cur svg{width:54px;height:54px;filter:drop-shadow(0 4px 6px rgba(0,0,0,.6))}#ring{width:90px;height:90px;border-radius:50%;border:6px solid #F87171}
+.win{width:600px;height:326px;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1.5px #55555f,0 40px 80px -12px #000}.win img{position:absolute;inset:0;width:100%;height:100%}
 .cap{width:1920px;white-space:nowrap}
 .cap b{display:block;font-weight:700;line-height:1.3}
 .cap span.w{display:inline-block;will-change:transform,opacity}
@@ -28,52 +39,66 @@ body{font-family:'UA',sans-serif;color:#F4F4F6;position:relative}
 </style></head><body>
 <div id="glow" class="abs"></div><div id="floor" class="abs"></div>
 <div id="desk" class="abs dev"><i></i></div><div id="phone" class="abs dev"><i></i></div><div id="land" class="abs dev"><i></i></div>
-<div id="caps"></div>
+<div id="web" class="abs dev"><div class="top"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.6-5.9M20 3v5h-5"/></svg><div class="adr"><span class="en">nature.example/watch</span></div><div class="ico"><img src="gmd-icon.png"><u>1</u></div></div>
+<div id="page"></div><div id="pop" class="abs"><i></i></div><div id="ring" class="abs"></div><div id="cur" class="abs"><svg viewBox="0 0 24 24"><path d="M4 2l15 11.2-6.8.9 3.9 7.2-3 1.6-3.8-7.3L4 20z" fill="#fff" stroke="#111" stroke-width="1.3"/></svg></div></div>
+<div id="wins"></div><div id="caps"></div>
 <div id="bar" class="abs"></div>
 <script>
-const DUR = 62
+const DUR = 78
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x))
 const out = x => 1 - Math.pow(1 - clamp(x), 4), io = x => { x = clamp(x); return x < .5 ? 8 * x ** 4 : 1 - Math.pow(-2 * x + 2, 4) / 2 }
 const lerp = (a, b, k) => a + (b - a) * k, $ = id => document.getElementById(id)
 
 // مواضعُ الجهازَين: [بدايةُ الحركة، مدّتُها، يسار، أعلى، مقياس، ميل، ظهور]
 const OFF_L = [-1700, 300, .7, -5, 0], OFF_R = [2100, 200, .8, 7, 0]
-const DESK = [[0, 0, ...[180, 1180, .75, 0, 0]], [4, 1.2, 130, 285, .78, 0, 1], [8, 1, 90, 160, .76, 0, 1], [20, 1, 130, 285, .78, 0, 1], [26, 1, 90, 160, .76, 0, 1],
-  [32, 1, 130, 285, .78, 0, 1], [38, .9, ...OFF_L], [44, 0, 160, 1200, .78, 0, 1], [44.02, 1, 90, 160, .76, 0, 1], [52, 1, 130, 285, .78, 0, 1], [56, .8, 130, 1250, .7, 0, 0]]
-const PHONE = [[0, 0, 1330, 1200, .75, 0, 0], [4.4, 1.2, 1400, 255, .8, 0, 1], [8, .9, ...OFF_R], [20, 1, 1400, 255, .8, 0, 1], [26, .9, ...OFF_R], [32, 1, 1400, 255, .8, 0, 1],
-  [38, .8, ...OFF_R], [51.9, 0, 2100, 255, .8, 0, 0], [52, 1.1, 1400, 255, .8, 0, 1], [56.1, .8, 1400, 1250, .8, 0, 0]]
-const LAND = [[0, 0, -1500, 300, 1.15, -5, 0], [38, 1, 110, 270, 1.2, 0, 1], [44, .9, -1500, 300, 1.1, -5, 0]]
+const DESK = [[0, 0, ...[180, 1180, .75, 0, 0]], [4, 1.2, 130, 285, .78, 0, 1], [8, 1, 90, 160, .76, 0, 1], [20, .9, ...OFF_L], [27.9, 0, 90, 1200, .76, 0, 1], [28, 1, 90, 160, .76, 0, 1], [36, 1, 130, 285, .78, 0, 1], [42, 1, 90, 160, .76, 0, 1],
+  [48, 1, 130, 285, .78, 0, 1], [54, .9, ...OFF_L], [60, 0, 160, 1200, .78, 0, 1], [60.02, 1, 90, 160, .76, 0, 1], [68, 1, 130, 285, .78, 0, 1], [72, .8, 130, 1250, .7, 0, 0]]
+const PHONE = [[0, 0, 1330, 1200, .75, 0, 0], [4.4, 1.2, 1400, 255, .8, 0, 1], [8, .9, ...OFF_R], [36, 1, 1400, 255, .8, 0, 1], [42, .9, ...OFF_R], [48, 1, 1400, 255, .8, 0, 1],
+  [54, .8, ...OFF_R], [67.9, 0, 2100, 255, .8, 0, 0], [68, 1.1, 1400, 255, .8, 0, 1], [72.1, .8, 1400, 1250, .8, 0, 0]]
+const LAND = [[0, 0, -1500, 300, 1.15, -5, 0], [54, 1, 110, 270, 1.2, 0, 1], [60, .9, -1500, 300, 1.1, -5, 0]]
+const WEB = [[0, 0, 160, 1200, .76, 0, 1], [20.1, 1, 90, 160, .76, 0, 1], [27.6, .9, 90, -1000, .76, 0, 1]]
+// المتصفّحُ وفيه نافذةُ الإضافة: الصورُ، ومسارُ المؤشِّر [متى، أفقاً، رأساً]، والنقرات
+const EI = [[0, 'ext-media'], [23.35, 'ext-sent', .12], [24.75, 'ext-links'], [25.35, 'ext-picked', 'one'], [25.85, 'ext-picked']]
+const CUR = [[20.9, 900, 760], [21.5, 54, 46], [23.2, 366, 580], [24.6, 196, 216], [25.3, 633, 357], [25.8, 633, 403], [26.8, 345, 660]], CLICKS = [21.55, 23.3, 24.7, 25.35, 25.85, 26.9]
+// نافذةُ كلِّ تنزيل: [الاسم، لقطاتُها، أفقاً، رأساً، متى تظهرُ، متى تكتمل]
+const WINS = [['mp4', 12, 110, 110, 28.7, 32.6], ['iso', 12, 400, 396, 29.2, 33.6], ['mp3', 12, 690, 682, 29.7, 34.3]]
 // التقريبُ داخلَ النافذة: [متى، مدّتُه، المقياس، مركزُ النظرِ أفقاً ورأساً من 0 إلى 1]
-const ZOOM = [[0, 0, 1, .5, .5], [9.6, 1.3, 1.34, .405, .3], [12, .8, 1.34, .405, .74], [17, .8, 1.34, .405, .38], [19.4, .9, 1, .5, .5], [20.8, 1.3, 1.22, .42, .55], [23, .7, 1.45, .5, .52], [24.4, .7, 1.3, .42, .95], [25.6, .7, 1, .5, .5],
-  [27, 1.6, 1.3, .405, .6], [29, .8, 1.2, .405, .42], [31.6, .7, 1, .5, .5], [44.6, 1.2, 1.3, .405, .55], [51.6, .7, 1, .5, .5]]
+const ZOOM = [[0, 0, 1, .5, .5], [9.6, 1.3, 1.34, .405, .3], [12, .8, 1.34, .405, .74], [17, .8, 1.34, .405, .38], [19.4, .9, 1, .5, .5], [36.8, 1.3, 1.22, .42, .55], [39, .7, 1.45, .5, .52], [40.4, .7, 1.3, .42, .95], [41.6, .7, 1, .5, .5],
+  [43, 1.6, 1.3, .405, .6], [45, .8, 1.2, .405, .42], [47.6, .7, 1, .5, .5], [60.6, 1.2, 1.3, .405, .55], [67.6, .7, 1, .5, .5]]
 // الصورُ على كلِّ جهاز: [متى، الاسم، تلاشٍ]
-const DI = [[0, 'home'], [8, 'video-empty', .3], [9.5, 'video', .25], ...[0,1,2,3,4,5,6,7,8].map(i => [12 + i * .45, 'dl-' + i, .12]), [16.2, 'dl-9', .12], [17, 'playlist', .4],
-  [20, 'tasks', .4], [23, 'tasks-confirm', .25], [24.4, 'tasks-undo', .25], [26, 'gallery', .4], [29, 'watch', .35], [32, 'bar', .4], [35, 'home-bar', .35], [43, 'convert', 0], [46, 'clip', .3], [48, 'shrink', .3], [50, 'extra', .3], [52, 'home', .4], [53.2, 'light-home', 'wipe'], [54.8, 'en-home', 'wipe']]
-const PI = [[0, 'menu'], [20, 'tasks', 0], [23, 'tasks-confirm', .25], [24.4, 'tasks-undo', .25], [31, 'gallery-audio', 0], [32.8, 'bar', .3], [35, 'menu-bar', .35], [51, 'menu', 0], [53.2, 'light-menu', 'wipe'], [54.8, 'en-menu', 'wipe']]
-const LI = [[0, 'player-video'], [40.6, 'player-volume', .3]]
+const DI = [[0, 'home'], [8, 'video-empty', .3], [9.5, 'video', .25], ...[0,1,2,3,4,5,6,7,8].map(i => [12 + i * .45, 'dl-' + i, .12]), [16.2, 'dl-9', .12], [17, 'playlist', .4], [26, 'home'],
+  [36, 'tasks', .4], [39, 'tasks-confirm', .25], [40.4, 'tasks-undo', .25], [42, 'gallery', .4], [45, 'watch', .35], [48, 'bar', .4], [51, 'home-bar', .35], [59, 'convert', 0], [62, 'clip', .3], [64, 'shrink', .3], [66, 'extra', .3], [68, 'home', .4], [69.2, 'light-home', 'wipe'], [70.8, 'en-home', 'wipe']]
+const PI = [[0, 'menu'], [36, 'tasks', 0], [39, 'tasks-confirm', .25], [40.4, 'tasks-undo', .25], [47, 'gallery-audio', 0], [48.8, 'bar', .3], [51, 'menu-bar', .35], [67, 'menu', 0], [69.2, 'light-menu', 'wipe'], [70.8, 'en-menu', 'wipe']]
+const LI = [[0, 'player-video'], [56.6, 'player-volume', .3]]
 // الشروح: side = عمودُ اليمينِ بجانبِ الجهاز، top = فوقَهما
 const CAPS = [
   [4.3, 8, 'top', 'برنامج واحد على حاسوبك وهاتفك', 'غنو/لينكس وأندرويد'],
   [8.3, 12, 'side', 'ألصق|الرابط', 'يعرّفك بالمقطع قبل أن تنزّله'],
   [12, 17, 'side', 'ونزّله|بأعلى جودة', 'تقدّم صادق وتنزيل مقسّم أسرع'],
   [17, 20, 'side', 'أو قائمة|كاملة', 'كل عنصر يصلك فور اكتماله'],
-  [20.2, 23, 'top', 'كل المهامّ أمامك', 'وتكمل من حيث انقطعت'],
-  [23, 26, 'top', 'وإن أخطأت فتراجع', 'تأكيد قبل الإزالة ومهلة بعدها'],
-  [26.3, 29, 'side', 'معرضك|منظّم', 'الفيديو والصوت وقوائمك'],
-  [29, 32, 'side', 'وشاهد|في مكانك', 'ثمّ عُد وأكمل من حيث توقّفت'],
-  [32.2, 38, 'top', 'الصوت يرافقك بين الأقسام', 'مشغّل دائم حتّى تغلقه أنت'],
-  [38.5, 44, 'side', 'كل التحكّم|بين يديك', 'الصوت والتقديم والمقطع التالي'],
-  [44.3, 46, 'side', 'حوّل', 'إلى الصيغة التي يقبلها جهازك'],
-  [46, 48, 'side', 'واقتصص', 'خذ الجزء الذي يعنيك'],
-  [48, 50, 'side', 'وقلّص', 'حجم أصغر وجودة محفوظة'],
-  [50, 52, 'side', 'وأكثر', 'ترجمات وأغلفة ونصوص'],
-  [52.2, 56, 'top', 'فاتح أو داكن', 'بالعربيّة والإنجليزيّة'],
+  [20.3, 24.6, 'side', 'ومن متصفّحك|مباشرة', 'إضافة لفايرفوكس وكروم تكشف المقاطع'],
+  [24.6, 28, 'side', 'وروابط|الصفحة', 'حدّد ما تريد وأرسله دفعة واحدة'],
+  [28.3, 32.5, 'side', 'لكل تنزيل|نافذته', 'تتابعه وحده فوق عملك'],
+  [32.5, 36, 'side', 'تكتمل|فتنبّهك', 'شغّل أو افتح المجلّد أو شارك'],
+  [36.2, 39, 'top', 'كل المهامّ أمامك', 'وتكمل من حيث انقطعت'],
+  [39, 42, 'top', 'وإن أخطأت فتراجع', 'تأكيد قبل الإزالة ومهلة بعدها'],
+  [42.3, 45, 'side', 'معرضك|منظّم', 'الفيديو والصوت وقوائمك'],
+  [45, 48, 'side', 'وشاهد|في مكانك', 'ثمّ عُد وأكمل من حيث توقّفت'],
+  [48.2, 54, 'top', 'الصوت يرافقك بين الأقسام', 'مشغّل دائم حتّى تغلقه أنت'],
+  [54.5, 60, 'side', 'كل التحكّم|بين يديك', 'الصوت والتقديم والمقطع التالي'],
+  [60.3, 62, 'side', 'حوّل', 'إلى الصيغة التي يقبلها جهازك'],
+  [62, 64, 'side', 'واقتصص', 'خذ الجزء الذي يعنيك'],
+  [64, 66, 'side', 'وقلّص', 'حجم أصغر وجودة محفوظة'],
+  [66, 68, 'side', 'وأكثر', 'ترجمات وأغلفة ونصوص'],
+  [68.2, 72, 'top', 'فاتح أو داكن', 'بالعربيّة والإنجليزيّة'],
 ]
 const imgs = {}
 function layer(box, dir, list) {
   for (const n of new Set(list.map(x => x[1]))) { const i = new Image(); i.src = `${dir}/${n}.webp`; i.style.visibility = 'hidden'; $(box).firstElementChild.append(i); imgs[box + n] = i }
 }
-layer('desk', 'desk', DI); layer('phone', 'phone', PI); layer('land', 'phone', LI)
+layer('desk', 'desk', DI); layer('phone', 'phone', PI); layer('land', 'phone', LI); layer('pop', 'desk', EI)
+$('page').style.backgroundImage = 'url(desk/web-page.webp)'; { const i = new Image(); i.src = 'desk/web-page.webp'; i.style.display = 'none'; document.body.append(i) }
+const wins = WINS.map(([n, k, x, y, at, end]) => { const e = document.createElement('div'); e.className = 'abs win'; const l = [...Array(k).keys()].map(i => String(i).padStart(2, '0')).concat('done').map(i => { const g = new Image(); g.src = `desk/win-${n}-${i}.webp`; e.append(g); return g }); $('wins').append(e); return { e, l, x, y, at, end } })
 function pictures(box, list, t) {
   const k = list.findLastIndex(x => x[0] <= t), cur = list[k], prev = list[k - 1]
   for (const i of $(box).firstElementChild.children) { i.style.visibility = 'hidden'; i.style.clipPath = ''; i.style.opacity = 1; i.style.zIndex = 0 }
@@ -92,6 +117,27 @@ function zoom(t) {
   for (const [at, d, ...to] of ZOOM) if (t >= at) { const k = d ? io((t - at) / d) : 1; v = v.map((x, i) => lerp(x, to[i], k)) }
   const [z, x, y] = v, px = clamp(.5 - x * z, 1 - z, 0) * 1600, py = clamp(.5 - y * z, 1 - z, 0) * 1000
   $('desk').firstElementChild.style.transform = `translate(${px}px,${py}px) scale(${z})`
+}
+function browser(t) {
+  const on = t > 20 && t < 28.6; $('web').style.visibility = on ? 'visible' : 'hidden'; if (!on) { for (const i of $('pop').firstElementChild.children) i.style.visibility = 'hidden'; return }
+  device('web', WEB, t)
+  const links = t >= 24.75, one = t >= 25.35 && t < 25.85
+  pictures('pop', EI, t)
+  if (one) { const l = imgs['popext-links'], p = imgs['popext-picked']; l.style.visibility = 'visible'; p.style.clipPath = 'inset(0 0 58% 0)' }
+  const o = out((t - 21.6) / .5); $('pop').style.height = lerp(859, 685, links ? out((t - 24.75) / .35) : 0) + 'px'; $('pop').style.transform = `scale(${lerp(.82, 1, o)})`; $('pop').style.opacity = t < 21.6 ? 0 : o
+  let c = CUR[0].slice(1); CUR.forEach(([at, ...to], i) => { const d = i ? Math.min(.65, at - CUR[i - 1][0]) : 0, k = d ? io((t - at + d) / d) : 0; c = c.map((v, j) => lerp(v, to[j], k)) })
+  const hit = CLICKS.findLast(x => x <= t), q = hit ? (t - hit) / .45 : 2, press = q < .4 ? .86 : 1
+  $('cur').style.transform = `translate(${c[0] - 9}px,${c[1] - 5}px) scale(${press})`; $('cur').style.opacity = clamp((t - 20.9) / .3)
+  $('ring').style.transform = `translate(${c[0] - 45}px,${c[1] - 45}px) scale(${.3 + q * .8})`; $('ring').style.opacity = q < 1 ? 1 - q : 0
+}
+function windows(t) {
+  $('desk').style.filter = `brightness(${lerp(1, .38, io((t - 28.3) / .8) * (1 - io((t - 35.4) / .8)))})`
+  for (const { e, l, x, y, at, end } of wins) {
+    const on = t >= at && t < 36.3, n = l.length - 1, i = t >= end ? n : Math.min(n - 1, Math.floor((t - at) / (end - at) * n)), k = out((t - at) / .55), q = io((t - 35.5) / .7), b = t >= end ? Math.sin(clamp((t - end) / .5) * Math.PI) * .045 : 0
+    e.style.visibility = on ? 'visible' : 'hidden'; e.style.opacity = k * (1 - q); e.style.zIndex = t >= end ? 5 + Math.round(end * 10 - 320) : 1
+    e.style.transform = `translate(${x}px,${y + (1 - k) * 60 + q * 80 + Math.sin(t * .8 + x) * 3}px) scale(${lerp(.86, 1, k) + b})`
+    l.forEach((g, j) => { g.style.visibility = on && j === i ? 'visible' : 'hidden' })
+  }
 }
 const words = s => s.split(' ').map(w => `<span class="w">${w}</span>`).join(' ')
 const caps = CAPS.map(([a, b, kind, title, sub]) => {
@@ -114,10 +160,10 @@ function reveal(e, t, a, b, gap = .12) {
   ws.forEach((w, i) => { const k = out((t - a - i * gap) / .8); w.style.opacity = k * (1 - q); w.style.transform = `translateY(${(1 - k) * 46 - q * 26}px)` })
 }
 window.seek = t => {
-  device('desk', DESK, t); device('phone', PHONE, t); pictures('desk', DI, t); pictures('phone', PI, t); device('land', LAND, t); pictures('land', LI, t); zoom(t)
+  device('desk', DESK, t); device('phone', PHONE, t); pictures('desk', DI, t); pictures('phone', PI, t); device('land', LAND, t); pictures('land', LI, t); zoom(t); browser(t); windows(t)
   caps.forEach(c => reveal(c, t, c.a, c.b))
-  reveal(intro, t, .4, 4.2, .35); reveal(end, t, 56.7, DUR + 9, .3)
-  const g = t < 4 || t > 56.5 ? [960, 480] : [lerp(500, 1300, (Math.sin(t * .22) + 1) / 2), 560 + Math.sin(t * .31) * 120]
+  reveal(intro, t, .4, 4.2, .35); reveal(end, t, 72.7, DUR + 9, .3)
+  const g = t < 4 || t > 72.5 ? [960, 480] : [lerp(500, 1300, (Math.sin(t * .22) + 1) / 2), 560 + Math.sin(t * .31) * 120]
   $('glow').style.transform = `translate(${g[0] - 750}px,${g[1] - 750}px) scale(${1 + Math.sin(t * Math.PI) * .012})`
   $('glow').style.opacity = clamp(t / 1.2)
   $('bar').style.transform = `translateY(1074px) scaleX(${t / DUR})`

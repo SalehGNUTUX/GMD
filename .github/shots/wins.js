@@ -72,7 +72,7 @@ let kid
   for (const t of minis) { const w = await cdp(t); await until('card', () => w.js(`!!document.querySelector('[data-job]')`)); const text = await w.js('document.body.innerText')
     w.name = /debian/.test(text) ? 'iso' : /nature-sounds/.test(text) ? 'mp3' : 'mp4'; await w.size(460, 250, 2.5); wins.push(w); console.log('WIN', w.name, await w.js('innerWidth + "x" + innerHeight')) }
   const status = w => w.js(`document.querySelector('[data-job]').dataset.status`)
-  for (let i = 0; i < 12; i++) { await Promise.all(wins.map(async w => { if (!w.done) { w.done = (await status(w)) === 'done'; if (!w.done) await w.shot(`win-${w.name}-${String(i).padStart(2, '0')}`) } })); await sleep(900) }
+  for (let i = 0; i < 30 && wins.some(w => !w.done); i++) { await Promise.all(wins.map(async w => { if (!w.done) { w.done = (await status(w)) === 'done'; if (!w.done) await w.shot(`win-${w.name}-${String(i).padStart(2, '0')}`) } })); await sleep(900) }
   for (const w of wins) { await until('done ' + w.name, async () => ['done', 'failed'].includes(await status(w)), 90000); await sleep(600); console.log('END', w.name, await status(w)); await w.shot(`win-${w.name}-done`) }
   kid.kill(); site.close(); process.exit(0)
 })().catch(e => { console.log('FAILED', e); kid?.kill(); process.exit(1) })
