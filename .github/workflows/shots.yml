@@ -11,7 +11,10 @@ permissions:
 
 jobs:
   shots:
-    name: اللقطات
+    name: اللقطات (${{ matrix.part }})
+    strategy:
+      fail-fast: false
+      matrix: { part: [shots, wins] }   # الأقسام، ثمّ إضافةُ المتصفّحِ والنوافذُ المصغَّرة
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -25,17 +28,23 @@ jobs:
           mkdir -p ~/.local/bin /tmp/shots && install -m 755 .github/shots/yt-dlp ~/.local/bin/yt-dlp
           sudo mkdir -p /home/gnutux/Downloads && sudo chown -R "$USER" /home/gnutux
       - working-directory: app
-        run: npm ci
+        run: npm ci && node build-scripts/build-extension.js
       - working-directory: app
         env:
           GMD_SHOTS: /tmp/shots
           GMD_DEMO: /tmp/demo
           GMD_TEST_DOWNLOADS: /home/gnutux/Downloads
-        run: GMD_SCRIPT="$GITHUB_WORKSPACE/.github/shots/shots.js" xvfb-run -a -s '-screen 0 1400x900x24' bash test/run.sh
+          PART: ${{ matrix.part }}
+        run: |
+          if [ "$PART" = wins ]; then
+            export GMD_BRIDGE_PORT=47815
+            echo '127.0.0.1 nature.example' | sudo tee -a /etc/hosts; sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80
+          fi
+          GMD_SCRIPT="$GITHUB_WORKSPACE/.github/shots/$PART.js" xvfb-run -a -s '-screen 0 1400x900x24' bash test/run.sh || { tail -40 /tmp/gmd-test-electron.log; exit 1; }
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
-          name: shots
+          name: ${{ matrix.part }}
           path: |
             /tmp/shots
             /tmp/demo/posters

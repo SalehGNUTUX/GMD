@@ -49,7 +49,7 @@ done
 # بياناتٌ معزولةٌ في مجلَّدٍ مؤقّت: الفحوصُ تكتبُ سجلَّ الملفّاتِ وجذورَ المعرض،
 # ولا يجوزُ أن تمسَّ ما في ~/.config لمن يطوّرُ على جهازِه
 TEST_DATA=$(mktemp -d /tmp/gmd-test-data.XXXXXX)
-export GMD_TEST_DOWNLOADS="${GMD_TEST_DOWNLOADS:-$TEST_DATA/Downloads}" GMD_BRIDGE_PORT=47899
+export GMD_TEST_DOWNLOADS="${GMD_TEST_DOWNLOADS:-$TEST_DATA/Downloads}" GMD_BRIDGE_PORT="${GMD_BRIDGE_PORT:-47899}"
 mkdir -p "$GMD_TEST_DOWNLOADS"
 GMD_USER_DATA="$TEST_DATA" GMD_TEST_ALLOW_SH=1 setsid npx electron . --remote-debugging-port=9222 > /tmp/gmd-test-electron.log 2>&1 &
 EPID=$!
