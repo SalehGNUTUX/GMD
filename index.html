@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>GMD لغنو/لينكس · منزّل وسائط غنو</title>
-<meta name="description" content="GMD منزّل وسائط حرّ لغنو/لينكس: تنزيل وتحويل واقتصاص ومعرض ومشغّل، بلا إعلانات ولا تتبُّع. الإصدار 26.12.5 حزم AppImage وDEB وRPM.">
+<meta name="description" content="GMD منزّل وسائط حرّ لغنو/لينكس: تنزيل وتحويل واقتصاص ومعرض ومشغّل، بلا إعلانات ولا تتبُّع. الإصدار 26.12.6 حزم AppImage وDEB وRPM.">
 <meta name="theme-color" content="#0B0B0D">
 <script>
 /* قبلَ الرسم: `gmd-theme` اختيارُ الزائر (auto أو light أو dark)، و`auto` يتبعُ النظام. */
@@ -247,13 +247,31 @@ ol.steps li::before{
 }
 ol.steps strong{color:var(--text)}
 
-/* اللقطات */
-.shots{display:grid; grid-template-columns:1fr; gap:1rem}
-.shot p{font-size:0.85rem; color:var(--dim); margin-bottom:0.45rem}
+/* اللقطات: شريطُ تمريرٍ أصيلٌ بالإصبعِ والفأرةِ والأسهم */
+.track{display:flex; gap:1rem; overflow-x:auto; scroll-snap-type:x mandatory; overscroll-behavior-x:contain; scrollbar-width:none; padding-block:0.3rem}
+.track::-webkit-scrollbar{display:none}
+.shot{flex:0 0 auto; scroll-snap-align:center}
+.track.desk .shot{width:min(100%,50rem)}
+.track.phone .shot{width:min(62vw,15.5rem)}
+.track.phone .shot.wide{width:min(88vw,34rem); align-self:center}
 .shot img{
   width:100%; height:auto; display:block; cursor:zoom-in;
   border:1px solid var(--line); border-radius:var(--r); background:var(--surface);
 }
+.shot figcaption{font-size:0.87rem; color:var(--muted); margin-top:0.55rem; text-align:center}
+.slide-nav{display:flex; align-items:center; gap:0.8rem; margin-top:0.9rem}
+.slide-nav button{
+  display:grid; place-items:center; width:2.5rem; height:2.5rem; border-radius:50%; cursor:pointer;
+  background:var(--surface); color:var(--text); border:1px solid var(--line);
+}
+.slide-nav button:hover{border-color:var(--hover-line)}
+.slide-nav button:disabled{opacity:0.35; cursor:default}
+.slide-nav svg{width:1.1rem; height:1.1rem; fill:none; stroke:currentColor; stroke-width:2.2; stroke-linecap:round; stroke-linejoin:round}
+html[dir="rtl"] .slide-nav svg{transform:scaleX(-1)}
+.slide-line{flex:1; height:3px; border-radius:2px; background:var(--line-soft); overflow:hidden}
+.slide-line i{display:block; height:100%; width:0; background:var(--red); border-radius:2px; transition:width 0.2s}
+.slide-count{font-size:0.8rem; color:var(--dim)}
+.promo{width:100%; height:auto; aspect-ratio:16/9; display:block; border:1px solid var(--line); border-radius:var(--r); background:#0B0B0D}
 .lb{
   position:fixed; inset:0; z-index:60; display:none;
   background:rgba(6,6,8,0.94); padding:1rem; place-items:center;
@@ -284,7 +302,6 @@ footer p+p{margin-top:0.4rem}
   .get-file{white-space:nowrap; overflow-wrap:normal; overflow:hidden; text-overflow:ellipsis}
   .bar{margin:0 -1.5rem; padding:0.55rem 1.5rem}
   .feats{grid-template-columns:1fr 1fr; column-gap:2.2rem}
-  .shots{grid-template-columns:1fr 1fr}
   .row{grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:1rem}
   .sha{grid-column:1/-1}
 }
@@ -343,17 +360,17 @@ footer p+p{margin-top:0.4rem}
     <p class="lede" data-lang="en">Bring what you watch onto your own disk, then convert it, trim it and play it. One free program, with no middleman server.</p>
 
     <div class="chips">
-      <span class="chip on">26.12.5</span>
+      <span class="chip on">26.12.6</span>
       <span class="chip"><span data-lang="ar">إصدار مستقرّ</span><span data-lang="en">Stable release</span></span>
       <span class="chip">GPL v3</span>
       <span class="chip">AppImage, DEB, RPM</span>
     </div>
 
-    <a class="get" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/GMD-26.12.5-x86_64.AppImage">
+    <a class="get" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/GMD-26.12.6-x86_64.AppImage">
       <span class="get-ic"><svg><use href="#i-dl"/></svg></span>
       <span class="get-txt">
         <span class="get-lead" data-lang="ar">نزّل GMD لحاسوبك</span><span class="get-lead" data-lang="en">Get GMD for your computer</span>
-        <span class="get-file mono">GMD-26.12.5-x86_64.AppImage</span>
+        <span class="get-file mono">GMD-26.12.6-x86_64.AppImage</span>
       </span>
       <span class="get-size mono">132.6 MB</span>
     </a>
@@ -379,17 +396,122 @@ footer p+p{margin-top:0.4rem}
       <div class="feat"><b data-lang="ar">الاقتصاص</b><b data-lang="en">Trimming</b><span data-lang="ar">جزء من رابط أو من ملفّ، بساعات ودقائق وثوانٍ.</span><span data-lang="en">A part of a link or of a file, in hours, minutes and seconds.</span></div>
       <div class="feat"><b data-lang="ar">الروابط المباشرة</b><b data-lang="en">Direct links</b><span data-lang="ar">أيّ ملفّ برابطه، مقسَّمًا على أجزاء تنزل معًا، ويُحفَظ في مجلّد نوعه.</span><span data-lang="en">Any file by its link, split into parts that download together, saved in the folder for its type.</span></div>
       <div class="feat"><b data-lang="ar">المعرض</b><b data-lang="en">Gallery</b><span data-lang="ar">ما نزّلته مرتّبًا في مجلّداته بصور مصغّرة.</span><span data-lang="en">What you downloaded, in its folders, with thumbnails.</span></div>
-      <div class="feat"><b data-lang="ar">المشغّل</b><b data-lang="en">Player</b><span data-lang="ar">صوت وفيديو داخل البرنامج، مع التالي والسابق وقوائم من صنعك، ويكمل من حيث توقّفت.</span><span data-lang="en">Audio and video inside the app, with next, previous and playlists of your own, and it resumes where you stopped.</span></div>
-      <div class="feat"><b data-lang="ar">المهامّ والسجلّ</b><b data-lang="en">Tasks and history</b><span data-lang="ar">تنزيلات عدّة معًا، ولكلّ منها تقدّمه وأزراره، وما انقطع يُكمَل من موضعه.</span><span data-lang="en">Several downloads at once, each with its progress and actions; what stopped resumes where it was.</span></div>
+      <div class="feat"><b data-lang="ar">المشغّل</b><b data-lang="en">Player</b><span data-lang="ar">صوت وفيديو داخل البرنامج، مع التالي والسابق وقوائم من صنعك. الصوت يرافقك بين الأقسام، والفيديو ينتظرك حيث تركته.</span><span data-lang="en">Audio and video inside the app, with next, previous and playlists of your own. Audio follows you between sections and video waits where you left it.</span></div>
+      <div class="feat"><b data-lang="ar">المهامّ والسجلّ</b><b data-lang="en">Tasks and history</b><span data-lang="ar">تنزيلات عدّة معًا، ولكلّ منها تقدّمه وأزراره، وما انقطع يُكمَل من موضعه، وما أزلتَه بالخطأ تتراجع عنه.</span><span data-lang="en">Several downloads at once, each with its progress and actions; what stopped resumes where it was, and a removal can be undone.</span></div>
       <div class="feat"><b data-lang="ar">إضافة المتصفّح</b><b data-lang="en">Browser extension</b><span data-lang="ar">تكشف المقاطع والروابط في الصفحة وترسلها إلى GMD. تُثبَّت بنقرة في كروم وما بُني عليه وفي فايرفوكس، وموقَّعة من موزيلا.</span><span data-lang="en">Finds clips and links on a page and sends them to GMD. Installs with one click in Chrome-based browsers and in Firefox, signed by Mozilla.</span></div>
       <div class="feat"><b data-lang="ar">اللغتان</b><b data-lang="en">Both languages</b><span data-lang="ar">عربيّة من اليمين وإنجليزيّة من اليسار، تُبدَّلان بنقرة من أعلى النافذة، بسمة داكنة أو فاتحة.</span><span data-lang="en">Arabic right-to-left and English left-to-right, switched with one click at the top, in a dark or light theme.</span></div>
       <div class="feat"><b data-lang="ar">بلا تتبُّع</b><b data-lang="en">No tracking</b><span data-lang="ar">لا إعلانات ولا حسابات، والعمل كلّه على جهازك.</span><span data-lang="en">No ads, no accounts, and all the work happens on your machine.</span></div>
     </div>
   </section>
 
+  <section id="shots">
+    <div class="head">
+      <h2><span data-lang="ar">من داخل البرنامج</span><span data-lang="en">Inside the program</span></h2>
+      <span class="meta"><span data-lang="ar">اسحب للتنقّل وانقر للتكبير</span><span data-lang="en">Swipe to browse, tap to enlarge</span></span>
+    </div>
+    <div class="slider" id="slider">
+      <div class="track desk" role="list" tabindex="0" aria-label="لقطات البرنامج / Screenshots">
+        <figure class="shot" role="listitem">
+          <img src="screenshots/home.webp" width="1600" height="1000" alt="القائمة الرئيسة" loading="lazy">
+          <figcaption><span data-lang="ar">القائمة الرئيسة</span><span data-lang="en">Main menu</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/video.webp" width="1600" height="1000" alt="تنزيل فيديو" loading="lazy">
+          <figcaption><span data-lang="ar">تنزيل فيديو</span><span data-lang="en">Download video</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/downloading.webp" width="1600" height="1000" alt="التنزيل جارٍ" loading="lazy">
+          <figcaption><span data-lang="ar">التنزيل جارٍ</span><span data-lang="en">Downloading</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/playlist.webp" width="1600" height="1000" alt="قائمة تشغيل" loading="lazy">
+          <figcaption><span data-lang="ar">قائمة تشغيل</span><span data-lang="en">A playlist</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/audio.webp" width="1600" height="1000" alt="تنزيل صوت" loading="lazy">
+          <figcaption><span data-lang="ar">تنزيل صوت</span><span data-lang="en">Download audio</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/smart.webp" width="1600" height="1000" alt="تنزيل وتحويل" loading="lazy">
+          <figcaption><span data-lang="ar">تنزيل وتحويل</span><span data-lang="en">Download and convert</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/extra.webp" width="1600" height="1000" alt="خيارات إضافيّة" loading="lazy">
+          <figcaption><span data-lang="ar">خيارات إضافيّة</span><span data-lang="en">Extra options</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/files.webp" width="1600" height="1000" alt="الملفّات والروابط المباشرة" loading="lazy">
+          <figcaption><span data-lang="ar">الملفّات والروابط المباشرة</span><span data-lang="en">Files and direct links</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/tasks.webp" width="1600" height="1000" alt="متابعة المهامّ" loading="lazy">
+          <figcaption><span data-lang="ar">متابعة المهامّ</span><span data-lang="en">Task monitor</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/tasks-undo.webp" width="1600" height="1000" alt="التراجع عن الإزالة" loading="lazy">
+          <figcaption><span data-lang="ar">التراجع عن الإزالة</span><span data-lang="en">Undo a removal</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/gallery.webp" width="1600" height="1000" alt="المعرض" loading="lazy">
+          <figcaption><span data-lang="ar">المعرض</span><span data-lang="en">Gallery</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/watch.webp" width="1600" height="1000" alt="المشاهدة في المعرض" loading="lazy">
+          <figcaption><span data-lang="ar">المشاهدة في المعرض</span><span data-lang="en">Watching in the gallery</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/player.webp" width="1600" height="1000" alt="المشغّل" loading="lazy">
+          <figcaption><span data-lang="ar">المشغّل</span><span data-lang="en">Player</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/bar.webp" width="1600" height="1000" alt="الصوت يرافقك بين الأقسام" loading="lazy">
+          <figcaption><span data-lang="ar">الصوت يرافقك بين الأقسام</span><span data-lang="en">Audio follows you around</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/history.webp" width="1600" height="1000" alt="السجلّ" loading="lazy">
+          <figcaption><span data-lang="ar">السجلّ</span><span data-lang="en">History</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/convert.webp" width="1600" height="1000" alt="تحويل الملفّات" loading="lazy">
+          <figcaption><span data-lang="ar">تحويل الملفّات</span><span data-lang="en">Convert files</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/clip.webp" width="1600" height="1000" alt="الاقتصاص" loading="lazy">
+          <figcaption><span data-lang="ar">الاقتصاص</span><span data-lang="en">Trim</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/shrink.webp" width="1600" height="1000" alt="تقليص الحجم" loading="lazy">
+          <figcaption><span data-lang="ar">تقليص الحجم</span><span data-lang="en">Reduce size</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/info.webp" width="1600" height="1000" alt="معلومات الوسائط" loading="lazy">
+          <figcaption><span data-lang="ar">معلومات الوسائط</span><span data-lang="en">Media info</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/settings.webp" width="1600" height="1000" alt="الإعدادات" loading="lazy">
+          <figcaption><span data-lang="ar">الإعدادات</span><span data-lang="en">Settings</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/light-home.webp" width="1600" height="1000" alt="السمة الفاتحة" loading="lazy">
+          <figcaption><span data-lang="ar">السمة الفاتحة</span><span data-lang="en">Light theme</span></figcaption>
+        </figure>
+        <figure class="shot" role="listitem">
+          <img src="screenshots/en-home.webp" width="1600" height="1000" alt="بالإنجليزيّة" loading="lazy">
+          <figcaption><span data-lang="ar">بالإنجليزيّة</span><span data-lang="en">In English</span></figcaption>
+        </figure>
+      </div>
+      <div class="slide-nav">
+        <button type="button" data-step="-1" aria-label="السابق / Previous"><svg viewBox="0 0 24 24"><path d="m15 5-7 7 7 7"/></svg></button>
+        <span class="slide-line" aria-hidden="true"><i></i></span>
+        <span class="mono slide-count" dir="ltr"></span>
+        <button type="button" data-step="1" aria-label="التالي / Next"><svg viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></button>
+      </div>
+    </div>
+  </section>
+
   <section id="downloads">
     <div class="head">
-      <h2><span data-lang="ar">حزم الإصدار 26.12.5</span><span data-lang="en">Release 26.12.5</span></h2>
+      <h2><span data-lang="ar">حزم الإصدار 26.12.6</span><span data-lang="en">Release 26.12.6</span></h2>
       <span class="meta"><span data-lang="ar">6 حزم لمعماريّتين</span><span data-lang="en">6 packages, 2 architectures</span></span>
     </div>
 
@@ -400,19 +522,19 @@ footer p+p{margin-top:0.4rem}
         <span data-lang="en">Intel and AMD machines, the common case</span>
       </div>
       <div class="row">
-        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/GMD-26.12.5-x86_64.AppImage"><svg><use href="#i-dl"/></svg>GMD-26.12.5-x86_64.AppImage</a>
+        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/GMD-26.12.6-x86_64.AppImage"><svg><use href="#i-dl"/></svg>GMD-26.12.6-x86_64.AppImage</a>
         <span class="row-size mono">132.6 MB</span>
-        <span class="sha"><code>aa7b87934f5e…383ad7b</code><button class="copy" data-copy="aa7b87934f5e396268368b761de98025a0b3ae96c2f9b93af5deaeffd383ad7b" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
+        <span class="sha"><code>d3e7270e4a2a…f602f15</code><button class="copy" data-copy="d3e7270e4a2aaea667e5699f3b0fee81465f0ab9ec80f5be8c5bdd320f602f15" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
       </div>
       <div class="row">
-        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/GMD-26.12.5-amd64.deb"><svg><use href="#i-dl"/></svg>GMD-26.12.5-amd64.deb</a>
+        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/GMD-26.12.6-amd64.deb"><svg><use href="#i-dl"/></svg>GMD-26.12.6-amd64.deb</a>
         <span class="row-size mono">104.7 MB</span>
-        <span class="sha"><code>cfb92a454db6…9d29520</code><button class="copy" data-copy="cfb92a454db67fa234358bd847c35ba95030a447e1021225edfd6430c9d29520" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
+        <span class="sha"><code>bdd97497f5fc…55c6777</code><button class="copy" data-copy="bdd97497f5fcc59bb887447ddd474a04cdff57ae2f01f8cf4d48d3d9255c6777" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
       </div>
       <div class="row">
-        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/GMD-26.12.5-x86_64.rpm"><svg><use href="#i-dl"/></svg>GMD-26.12.5-x86_64.rpm</a>
+        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/GMD-26.12.6-x86_64.rpm"><svg><use href="#i-dl"/></svg>GMD-26.12.6-x86_64.rpm</a>
         <span class="row-size mono">92.6 MB</span>
-        <span class="sha"><code>de3b6ec2dca2…32aeda2</code><button class="copy" data-copy="de3b6ec2dca23d0e78a42c24daa912e2317e863a582a0645f9907644532aeda2" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
+        <span class="sha"><code>55de84acd242…cb0237d</code><button class="copy" data-copy="55de84acd2429e84063b2395b336e68fcd00ef98330bfb44fee81b6c2cb0237d" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
       </div>
     </div>
 
@@ -423,26 +545,26 @@ footer p+p{margin-top:0.4rem}
         <span data-lang="en">ARM machines and 64-bit Raspberry Pi boards</span>
       </div>
       <div class="row">
-        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/GMD-26.12.5-arm64.AppImage"><svg><use href="#i-dl"/></svg>GMD-26.12.5-arm64.AppImage</a>
+        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/GMD-26.12.6-arm64.AppImage"><svg><use href="#i-dl"/></svg>GMD-26.12.6-arm64.AppImage</a>
         <span class="row-size mono">133.8 MB</span>
-        <span class="sha"><code>f11f0d262736…0a10f9a</code><button class="copy" data-copy="f11f0d262736ab79b60a3f7ebcbe6b539e65e7ff4f9cc4d0688c707e40a10f9a" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
+        <span class="sha"><code>940def252b5d…cbd0b6b</code><button class="copy" data-copy="940def252b5d2ede0044c65bd1aa4b198509c4ca460915bf8a434eaeacbd0b6b" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
       </div>
       <div class="row">
-        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/GMD-26.12.5-arm64.deb"><svg><use href="#i-dl"/></svg>GMD-26.12.5-arm64.deb</a>
+        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/GMD-26.12.6-arm64.deb"><svg><use href="#i-dl"/></svg>GMD-26.12.6-arm64.deb</a>
         <span class="row-size mono">100.2 MB</span>
-        <span class="sha"><code>6856cf22e9fe…97a20b3</code><button class="copy" data-copy="6856cf22e9fec1267b9a3d9d33b27358126c440e0c9c93dc3fc75b71c97a20b3" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
+        <span class="sha"><code>b44aeba9954c…fccbaae</code><button class="copy" data-copy="b44aeba9954c4d347d8ac88600d9cea35a29ed4c09c79cb74ea2cb14dfccbaae" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
       </div>
       <div class="row">
-        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/GMD-26.12.5-aarch64.rpm"><svg><use href="#i-dl"/></svg>GMD-26.12.5-aarch64.rpm</a>
+        <a class="row-name" href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/GMD-26.12.6-aarch64.rpm"><svg><use href="#i-dl"/></svg>GMD-26.12.6-aarch64.rpm</a>
         <span class="row-size mono">87.5 MB</span>
-        <span class="sha"><code>daaed542dbf8…c59e186</code><button class="copy" data-copy="daaed542dbf83a58e0d3c2f273a98bc312f96876ae2c1cdd2b777593fc59e186" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
+        <span class="sha"><code>33fc95a5acc5…45d46a4</code><button class="copy" data-copy="33fc95a5acc516920a067c078085bed015e464a2b5fc83c25bc2a505045d46a4" title="نسخ البصمة / Copy hash"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></span>
       </div>
     </div>
 
     <div class="alt" style="margin-top:1.3rem">
-      <a href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/SHA256SUMS-x64.txt"><span class="mono">SHA256SUMS-x64.txt</span></a>
-      <a href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.5/SHA256SUMS-arm64.txt"><span class="mono">SHA256SUMS-arm64.txt</span></a>
-      <a href="https://github.com/SalehGNUTUX/GMD/releases/tag/v26.12.5"><svg><use href="#i-ext"/></svg><span data-lang="ar">صفحة الإصدار</span><span data-lang="en">Release page</span></a>
+      <a href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/SHA256SUMS-x64.txt"><span class="mono">SHA256SUMS-x64.txt</span></a>
+      <a href="https://github.com/SalehGNUTUX/GMD/releases/download/v26.12.6/SHA256SUMS-arm64.txt"><span class="mono">SHA256SUMS-arm64.txt</span></a>
+      <a href="https://github.com/SalehGNUTUX/GMD/releases/tag/v26.12.6"><svg><use href="#i-ext"/></svg><span data-lang="ar">صفحة الإصدار</span><span data-lang="en">Release page</span></a>
     </div>
 
     <div class="note">
@@ -458,14 +580,14 @@ footer p+p{margin-top:0.4rem}
     </div>
 
     <div class="step-h">AppImage<span data-lang="ar"> — بلا تثبيت</span><span data-lang="en"> — nothing to install</span></div>
-    <div class="cmd"><code>chmod +x GMD-26.12.5-x86_64.AppImage</code><button class="copy" data-copy="chmod +x GMD-26.12.5-x86_64.AppImage" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
-    <div class="cmd"><code>./GMD-26.12.5-x86_64.AppImage</code><button class="copy" data-copy="./GMD-26.12.5-x86_64.AppImage" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
+    <div class="cmd"><code>chmod +x GMD-26.12.6-x86_64.AppImage</code><button class="copy" data-copy="chmod +x GMD-26.12.6-x86_64.AppImage" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
+    <div class="cmd"><code>./GMD-26.12.6-x86_64.AppImage</code><button class="copy" data-copy="./GMD-26.12.6-x86_64.AppImage" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
 
     <div class="step-h">DEB<span data-lang="ar"> — دبيان وأوبونتو وما بُني عليهما</span><span data-lang="en"> — Debian, Ubuntu and their derivatives</span></div>
-    <div class="cmd"><code>sudo apt install ./GMD-26.12.5-amd64.deb</code><button class="copy" data-copy="sudo apt install ./GMD-26.12.5-amd64.deb" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
+    <div class="cmd"><code>sudo apt install ./GMD-26.12.6-amd64.deb</code><button class="copy" data-copy="sudo apt install ./GMD-26.12.6-amd64.deb" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
 
     <div class="step-h">RPM<span data-lang="ar"> — فيدورا وأوبن سوزي وما بُني عليهما</span><span data-lang="en"> — Fedora, openSUSE and their derivatives</span></div>
-    <div class="cmd"><code>sudo dnf install ./GMD-26.12.5-x86_64.rpm</code><button class="copy" data-copy="sudo dnf install ./GMD-26.12.5-x86_64.rpm" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
+    <div class="cmd"><code>sudo dnf install ./GMD-26.12.6-x86_64.rpm</code><button class="copy" data-copy="sudo dnf install ./GMD-26.12.6-x86_64.rpm" title="نسخ / Copy"><svg class="i-cp"><use href="#i-cp"/></svg><svg class="i-ok"><use href="#i-ok"/></svg></button></div>
 
     <div class="note">
       <span data-lang="ar">يحتاج GMD إلى <code>ffmpeg</code> من مستودع توزيعتك، وهو يتولّى تنصيب <code>yt-dlp</code> في <code>~/.local/bin</code> ويحدّثه في الخلفيّة. وإن نقص شيء نبّهك البرنامج عند الإقلاع وعرض عليك أمر تثبيته.</span>
@@ -492,25 +614,6 @@ footer p+p{margin-top:0.4rem}
 
     <div class="alt" style="margin-top:1.2rem">
       <a href="https://github.com/SalehGNUTUX/GMD/releases/download/GMD_1.92_Media_Downloader/GMD_CLI_Media_Downloader-x86_64.AppImage"><svg><use href="#i-dl"/></svg><span data-lang="ar">حزمة AppImage للنسخة الطرفيّة</span><span data-lang="en">CLI edition as an AppImage</span></a>
-    </div>
-  </section>
-
-  <section id="shots">
-    <div class="head">
-      <h2><span data-lang="ar">من داخل البرنامج</span><span data-lang="en">Inside the program</span></h2>
-      <span class="meta"><span data-lang="ar">انقر للتكبير</span><span data-lang="en">Tap to enlarge</span></span>
-    </div>
-    <div class="shots">
-      <figure class="shot">
-        <p data-lang="ar">القائمة الرئيسة، بالعربيّة من اليمين</p>
-        <p data-lang="en">The main menu, Arabic right-to-left</p>
-        <img src="screenshots-26.05/القائمة الرئيسية-العربية.png" alt="القائمة الرئيسة بالعربيّة" loading="lazy">
-      </figure>
-      <figure class="shot">
-        <p data-lang="ar">القائمة نفسها بالإنجليزيّة</p>
-        <p data-lang="en">The same menu in English</p>
-        <img src="screenshots-26.05/القائمة الرئيسية-الإنجليزية.png" alt="Main menu in English" loading="lazy">
-      </figure>
     </div>
   </section>
 
@@ -598,6 +701,31 @@ document.querySelectorAll('.shot img').forEach(function (img) {
 function closeLb(){ lb.removeAttribute('open'); lbImg.src = ''; }
 lb.addEventListener('click', function (e) { if (e.target === lb || e.target.id === 'lbClose') closeLb(); });
 document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeLb(); });
+
+/* شريطُ اللقطات. والموضعُ من نسبةِ ما مُرِّرَ لا من لقطةِ الوسط: حينَ تظهرُ عدّةُ لقطاتٍ معاً لا تبلغُ الأولى ولا الأخيرةُ الوسط. */
+(function () {
+  var box = document.getElementById('slider'), track = box.querySelector('.track'), n = track.children.length;
+  function max() { return Math.max(1, track.scrollWidth - track.clientWidth); }
+  function step(d) {
+    var one = track.children[0].offsetWidth + 16, left = document.documentElement.dir === 'rtl' ? -d : d;
+    track.scrollBy({ left: left * one * Math.max(1, Math.floor(track.clientWidth / one) - 1), behavior: matchMedia('(prefers-reduced-motion:reduce)').matches ? 'auto' : 'smooth' });
+  }
+  function sync() {
+    var gone = Math.abs(track.scrollLeft), at = Math.round(Math.min(1, gone / max()) * (n - 1));
+    box.querySelector('.slide-count').textContent = (at + 1) + ' / ' + n;
+    box.querySelector('.slide-line i').style.width = (at + 1) / n * 100 + '%';
+    box.querySelector('[data-step="-1"]').disabled = gone <= 2;
+    box.querySelector('[data-step="1"]').disabled = gone >= max() - 2;
+  }
+  var wait; track.addEventListener('scroll', function () { cancelAnimationFrame(wait); wait = requestAnimationFrame(sync); }, { passive: true });
+  addEventListener('resize', sync);
+  box.addEventListener('click', function (e) { var b = e.target.closest('[data-step]'); if (b) step(+b.dataset.step); });
+  track.addEventListener('keydown', function (e) {
+    var d = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0; if (!d) return;
+    e.preventDefault(); step(document.documentElement.dir === 'rtl' ? -d : d);
+  });
+  sync();
+})();
 </script>
 </body>
 </html>

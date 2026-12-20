@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import Thumb from './Thumb'
 import MediaPreview from './MediaPreview'
+import { stage } from '../stage'
 import { Share } from './JobCard'
 import {
   loadPlaylists, createPlaylist, addToPlaylist, removeFromPlaylist,
@@ -25,10 +26,11 @@ import { readSettings } from '../settings'
 function Gallery({ setCurrentView, onPlay, onClip }) {
   const { t } = useTranslation()
   const [items, setItems] = useState(null)
-  const [audioTab, setAudioTab] = useState(false)
+  const [audioTab, setAudioTab] = useState(() => stage.galleryAt?.audioTab || false)
   const [selected, setSelected] = useState([])
-  const [openFolder, setOpenFolder] = useState(null)
-  const [openUser, setOpenUser] = useState(null)
+  const [openFolder, setOpenFolder] = useState(() => stage.galleryAt?.openFolder || null)
+  const [openUser, setOpenUser] = useState(() => stage.galleryAt?.openUser || null)
+  useEffect(() => { stage.galleryAt = { audioTab, openFolder, openUser } }, [audioTab, openFolder, openUser])
   const [playlists, setPlaylists] = useState([])
   const [adding, setAdding] = useState(null)
   const [newName, setNewName] = useState('')
@@ -76,8 +78,12 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const [watch, setWatch] = useState(null)      // الفيديو المفتوحُ في المشغّل، وما حولَه في العرضِ نفسِه
-  const watching = useRef('')
+  // الفيديو المفتوحُ في المشغّلِ وما حولَه في العرضِ نفسِه. لوحةٌ في رأسِ المعرضِ لا نافذةٌ فوقَه:
+  // من انتقلَ إلى قسمٍ آخرَ وعادَ وجدَه حيثُ توقّف
+  const [watch, show] = useState(() => stage.gallery && { ...stage.gallery, id: 'back', pick: { file: stage.gallery.file } })
+  const panel = useRef(null)
+  const setWatch = w => { stage.gallery = w && { file: w.file, files: w.files }; show(w && { ...w, id: Date.now() }) }
+  useEffect(() => { if (watch) panel.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }) }, [watch?.id])
   const [sharing, setSharing] = useState(null)  // المقطعُ المفتوحةُ لوحةُ مشاركتِه
   const openPlaylist = playlists.find(p => p.id === openUser) || null
 
@@ -324,17 +330,6 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
             <Share file={sharing.path} />
           </div>
         </div>, document.body)}
-      {watch && createPortal(
-        <div role="dialog" aria-modal="true" data-watch onClick={() => setWatch(null)} onKeyDown={e => { if (e.key === 'Escape' && !document.fullscreenElement) setWatch(null) }}
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-6">
-          <div onClick={e => e.stopPropagation()} className="glass-panel !bg-dark-900 p-4 w-full max-w-4xl space-y-2">
-            <div className="flex justify-end gap-1">
-              <button onClick={() => { window.electronAPI.galleryOpen(watching.current || watch.file); setWatch(null) }} className="px-3 py-1.5 rounded-lg text-sm text-dark-300 hover:text-white hover:bg-dark-700">{t('player.otherApp')}</button>
-              <button autoFocus onClick={() => setWatch(null)} title={t('common.close')} aria-label={t('common.close')} className="p-2 rounded-lg text-dark-300 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
-            </div>
-            <MediaPreview files={watch.files} pick={watch.pick} onAt={f => { watching.current = f }} />
-          </div>
-        </div>, document.body)}
       <div className="flex items-center gap-3 mb-6">
         <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-emerald-600 to-teal-500 flex items-center justify-center">
           <Library className="w-5 h-5 text-white" />
@@ -344,6 +339,18 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
           <RefreshCw className="w-4 h-4" />
         </button>
       </div>
+
+      {watch && (
+        <div ref={panel} data-watch onKeyDown={e => { if (e.key === 'Escape' && !document.fullscreenElement) setWatch(null) }}
+          className="glass-panel p-4 space-y-2 scroll-mt-2">
+          <div className="flex justify-end gap-1">
+            <button onClick={() => { window.electronAPI.galleryOpen(stage.gallery?.file || watch.file); setWatch(null) }} className="px-3 py-1.5 rounded-lg text-sm text-dark-300 hover:text-white hover:bg-dark-700">{t('player.otherApp')}</button>
+            <button data-watch-close onClick={() => setWatch(null)} title={t('common.close')} aria-label={t('common.close')} className="p-2 rounded-lg text-dark-300 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
+          </div>
+          <MediaPreview key={watch.id} files={watch.files} pick={watch.pick} paused={watch.id === 'back'}
+            onAt={f => { if (stage.gallery) stage.gallery.file = f }} />
+        </div>
+      )}
 
       {(openFolder || openPlaylist) && (
         <div className="flex items-center gap-2">
@@ -543,7 +550,7 @@ function Gallery({ setCurrentView, onPlay, onClip }) {
       )}
 
       {pending && (
-        <div className="fixed bottom-6 inset-x-0 flex justify-center z-40 pointer-events-none">
+        <div className="fixed bottom-28 inset-x-0 flex justify-center z-40 pointer-events-none">
           <div className="glass-panel px-4 py-3 flex items-center gap-4 pointer-events-auto shadow-lg">
             <span className="text-sm">{t('gallery.trashed', { n: pending.count })}</span>
             <span className="text-xs text-dark-400">{left}</span>
