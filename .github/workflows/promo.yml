@@ -1,0 +1,36 @@
+name: المقطع الترويجيّ
+
+# يصوّرُ `.github/promo/promo.html` إطاراً إطاراً بلقطاتِ النسختَينِ المنشورةِ في موقعَيهما
+on:
+  push:
+    branches: ['promo-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  promo:
+    name: التصوير
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { ref: main, path: site }
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { repository: SalehGNUTUX/GMD-PHONE, ref: main, path: phone }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22 }
+      - run: |
+          sudo apt-get update -q && sudo apt-get install -yq ffmpeg python3-numpy
+          mkdir -p page/desk page/phone out
+          cp .github/promo/promo.html site/gmd-icon.png page/; cp -r site/fonts page/
+          cp site/screenshots/*.webp .github/promo/img/*.webp page/desk/; cp phone/site-assets/screens/*.webp page/phone/
+          /usr/bin/python3 .github/promo/music.py music.wav
+          n=$(nproc); for i in $(seq 0 $((n-1))); do node .github/promo/render.js page frames $i/$n & p="$p $!"; done; for x in $p; do wait $x || exit 1; done
+          ls frames | wc -l
+          ffmpeg -v error -framerate 30 -i frames/f%05d.jpg -i music.wav -c:v libx264 -preset slow -crf 16 -pix_fmt yuv420p -color_range tv -vf scale=out_range=tv:out_color_matrix=bt709 -colorspace bt709 -color_primaries bt709 -color_trc bt709 -c:a aac -b:a 256k -movflags +faststart out/gmd-promo-hq.mp4
+          ffmpeg -v error -i out/gmd-promo-hq.mp4 -c:v libx264 -preset slow -crf 25 -pix_fmt yuv420p -c:a aac -b:a 128k -movflags +faststart out/gmd-promo.mp4
+          ls -l out; ffprobe -v error -show_entries format=duration out/gmd-promo.mp4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with: { name: promo, path: out, retention-days: 10 }

@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl"><head><meta charset="UTF-8"><title>GMD</title>
+<style>
+@font-face{font-family:'UA';src:url('fonts/Ubuntu Arabic Regular.otf');font-weight:400}
+@font-face{font-family:'UA';src:url('fonts/Ubuntu Arabic Bold.ttf');font-weight:700}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{width:1920px;height:1080px;overflow:hidden;background:#0B0B0D}
+body{font-family:'UA',sans-serif;color:#F4F4F6;position:relative}
+.abs{position:absolute;left:0;top:0;will-change:transform,opacity}
+#glow{width:1500px;height:1500px;border-radius:50%;background:radial-gradient(circle,rgba(220,38,38,.30),rgba(220,38,38,.09) 42%,transparent 68%)}
+#floor{width:1920px;height:1080px;background:linear-gradient(180deg,transparent 60%,rgba(0,0,0,.5))}
+.dev{overflow:hidden;transform-origin:0 0}
+.dev img{position:absolute;inset:0;width:100%;height:100%;display:block}
+#desk{width:1600px;height:1000px;border-radius:18px;box-shadow:0 0 0 1.5px #3a3a44,0 60px 120px -20px #000}
+#phone{width:450px;height:1000px;border-radius:56px;border:11px solid #1d1d22;box-shadow:0 0 0 2px #4a4a55,0 50px 110px -10px #000;background:#000}
+#phone img{border-radius:44px}
+#land{width:1000px;height:450px;border-radius:56px;border:11px solid #1d1d22;box-shadow:0 0 0 2px #4a4a55,0 50px 110px -10px #000;background:#000}
+.cap{width:1920px;white-space:nowrap}
+.cap b{display:block;font-weight:700;line-height:1.3}
+.cap span.w{display:inline-block;will-change:transform,opacity}
+.cap p{color:#B6B6BF;line-height:1.6}
+#intro img{width:230px;height:230px;border-radius:50px;display:block}
+#end{width:1920px;height:1080px}
+.en{font-family:'UA',sans-serif;direction:ltr;unicode-bidi:isolate}
+#bar{height:6px;background:#DC2626;width:1920px;transform-origin:100% 0}
+</style></head><body>
+<div id="glow" class="abs"></div><div id="floor" class="abs"></div>
+<div id="desk" class="abs dev"></div><div id="phone" class="abs dev"></div>
+<div id="caps"></div>
+<div id="bar" class="abs"></div>
+<script>
+const DUR = 62
+const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x))
+const out = x => 1 - Math.pow(1 - clamp(x), 4), io = x => { x = clamp(x); return x < .5 ? 8 * x ** 4 : 1 - Math.pow(-2 * x + 2, 4) / 2 }
+const lerp = (a, b, k) => a + (b - a) * k, $ = id => document.getElementById(id)
+
+// مواضعُ الجهازَين: [بدايةُ الحركة، مدّتُها، يسار، أعلى، مقياس، ميل، ظهور]
+const OFF_L = [-1700, 300, .7, -5, 0], OFF_R = [2100, 200, .8, 7, 0]
+const DESK = [[0, 0, ...[180, 1180, .75, 0, 0]], [4, 1.2, 130, 285, .78, 0, 1], [8, 1, 90, 160, .76, 0, 1], [20, 1, 130, 285, .78, 0, 1], [26, 1, 90, 160, .76, 0, 1],
+  [32, 1, 130, 285, .78, 0, 1], [38, .9, ...OFF_L], [44, 0, 160, 1200, .78, 0, 1], [44.02, 1, 90, 160, .76, 0, 1], [52, 1, 130, 285, .78, 0, 1], [56, .8, 130, 1250, .7, 0, 0]]
+const PHONE = [[0, 0, 1330, 1200, .75, 0, 0], [4.4, 1.2, 1400, 255, .8, 0, 1], [8, .9, ...OFF_R], [20, 1, 1400, 255, .8, 0, 1], [26, .9, ...OFF_R], [32, 1, 1400, 255, .8, 0, 1],
+  [38, 1, 290, 70, .94, 0, 1], [44, .9, -700, 90, .9, -6, 0], [51.9, 0, 2100, 255, .8, 0, 0], [52, 1.1, 1400, 255, .8, 0, 1], [56.1, .8, 1400, 1250, .8, 0, 0]]
+// الصورُ على كلِّ جهاز: [متى، الاسم، تلاشٍ]
+const DI = [[0, 'home'], [8, 'video-empty', .3], [9.5, 'video', .25], ...[0,1,2,3,4,5,6,7,8].map(i => [12 + i * .45, 'dl-' + i, .12]), [16.2, 'dl-9', .12], [17, 'playlist', .4],
+  [20, 'tasks', .4], [23, 'tasks-confirm', .25], [24.4, 'tasks-undo', .25], [26, 'gallery', .4], [29, 'watch', .35], [32, 'bar', .4], [35, 'home-bar', .35], [43, 'convert', 0], [46, 'clip', .3], [48, 'shrink', .3], [50, 'extra', .3], [52, 'home', .4], [54, 'light-home', 'wipe']]
+const PI = [[0, 'menu'], [20, 'tasks', 0], [23, 'tasks-confirm', .25], [24.4, 'tasks-undo', .25], [31, 'gallery-audio', 0], [32.8, 'bar', .3], [35, 'menu-bar', .35], [38.4, 'player-video', .3], [40.4, 'player-volume', .25], [42.4, 'player', .3], [51, 'menu', 0], [54, 'light-menu', 'wipe']]
+// الشروح: side = عمودُ اليمينِ بجانبِ الجهاز، top = فوقَهما
+const CAPS = [
+  [4.3, 8, 'top', 'برنامج واحد على حاسوبك وهاتفك', 'غنو/لينكس وأندرويد'],
+  [8.3, 12, 'side', 'ألصق|الرابط', 'يعرّفك بالمقطع قبل أن تنزّله'],
+  [12, 17, 'side', 'ونزّله|بأعلى جودة', 'تقدّم صادق وتنزيل مقسّم أسرع'],
+  [17, 20, 'side', 'أو قائمة|كاملة', 'كلّ عنصر يصلك فور اكتماله'],
+  [20.2, 23, 'top', 'كلّ المهامّ أمامك', 'وتكمل من حيث انقطعت'],
+  [23, 26, 'top', 'وإن أخطأت فتراجع', 'تأكيد قبل الإزالة ومهلة بعدها'],
+  [26.3, 29, 'side', 'معرضك|منظّم', 'الفيديو والصوت وقوائمك'],
+  [29, 32, 'side', 'وشاهد|في مكانك', 'ثمّ عُد وأكمل من حيث توقّفت'],
+  [32.2, 38, 'top', 'الصوت يرافقك بين الأقسام', 'مشغّل دائم حتّى تغلقه أنت'],
+  [38.5, 44, 'side', 'كلّ التحكّم|بين يديك', 'الصوت والتقديم والمقطع التالي'],
+  [44.3, 46, 'side', 'حوّل', 'إلى الصيغة التي يقبلها جهازك'],
+  [46, 48, 'side', 'واقتصص', 'خذ الجزء الذي يعنيك'],
+  [48, 50, 'side', 'وقلّص', 'حجم أصغر وجودة محفوظة'],
+  [50, 52, 'side', 'وأكثر', 'ترجمات وأغلفة ونصوص'],
+  [52.2, 56, 'top', 'فاتح أو داكن', 'بالعربيّة والإنجليزيّة'],
+]
+const imgs = {}
+function layer(box, dir, list) {
+  for (const n of new Set(list.map(x => x[1]))) { const i = new Image(); i.src = `${dir}/${n}.webp`; i.style.visibility = 'hidden'; $(box).append(i); imgs[box + n] = i }
+}
+layer('desk', 'desk', DI); layer('phone', 'phone', PI)
+function pictures(box, list, t) {
+  const k = list.findLastIndex(x => x[0] <= t), cur = list[k], prev = list[k - 1]
+  for (const i of $(box).children) { i.style.visibility = 'hidden'; i.style.clipPath = ''; i.style.opacity = 1; i.style.zIndex = 0 }
+  const d = cur[2] === 'wipe' ? 1.3 : cur[2] || 0, p = d ? clamp((t - cur[0]) / d) : 1, c = imgs[box + cur[1]]
+  c.style.visibility = 'visible'; c.style.zIndex = 2
+  if (p < 1 && prev) { imgs[box + prev[1]].style.visibility = 'visible'; if (cur[2] === 'wipe') c.style.clipPath = `inset(0 0 0 ${100 - io(p) * 100}%)`; else c.style.opacity = p }
+}
+function device(box, keys, t) {
+  let v = keys[0].slice(2)
+  for (const [at, d, ...to] of keys) if (t >= at) { const k = d ? io((t - at) / d) : 1; v = v.map((x, i) => lerp(x, to[i], k)) }
+  const drift = Math.sin(t * .7 + (box === 'phone' ? 1.4 : 0)) * 5
+  $(box).style.transform = `translate(${v[0]}px,${v[1] + drift}px) rotate(${v[3]}deg) scale(${v[2]})`; $(box).style.opacity = v[4]
+}
+const words = s => s.split(' ').map(w => `<span class="w">${w}</span>`).join(' ')
+const caps = CAPS.map(([a, b, kind, title, sub]) => {
+  const e = document.createElement('div'); e.className = 'abs cap'
+  e.innerHTML = `<b>${title.split('|').map(words).join('<br>')}</b><p><span class="w">${sub}</span></p>`
+  const top = kind === 'top', B = e.querySelector('b'), P = e.querySelector('p')
+  e.style.cssText = top ? 'top:52px;text-align:center' : `top:${title.includes('|') ? 330 : 390}px;width:500px;left:1360px;text-align:start`
+  B.style.fontSize = top ? '86px' : '84px'; P.style.fontSize = top ? '38px' : '35px'; if (!top) P.style.cssText += ';margin-top:20px;white-space:normal;line-height:1.5'
+  $('caps').append(e); return { a, b, e, w: [...e.querySelectorAll('.w')] }
+})
+const card = (html, css) => { const e = document.createElement('div'); e.className = 'abs'; e.style.cssText = css; e.innerHTML = html; document.body.append(e); return e }
+const intro = card(`<img class="w" src="gmd-icon.png" style="width:250px;height:250px;margin:0 auto 34px;display:block"><div class="w en" style="font-size:170px;font-weight:700;line-height:1.1">GMD</div><div class="w" style="font-size:54px;color:#B6B6BF;margin-top:14px">منزّل وسائط غنو</div>`, 'width:1920px;top:215px;text-align:center')
+const end = card(`<img class="w" src="gmd-icon.png" style="width:170px;height:170px;margin:0 auto 22px;display:block"><div class="w" style="font-size:100px;font-weight:700;line-height:1.3">نزّله الآن، فهو حرّ</div>
+<div class="w" style="font-size:42px;color:#B6B6BF;margin-top:14px">بلا إعلانات، بلا حساب، بلا تتبُّع، برخصة <span class="en">GPL v3</span></div>
+<div class="w" style="display:flex;justify-content:center;gap:44px;margin-top:64px">${[['غنو/لينكس', 'salehgnutux.github.io/GMD'], ['أندرويد', 'salehgnutux.github.io/GMD-PHONE']].map(([a, b]) => `<div style="width:760px;padding:30px 20px;border-radius:24px;background:#16161A;border:2px solid #34343d"><div style="font-size:38px;font-weight:700;color:#F87171">${a}</div><div class="en" style="font-size:38px;margin-top:8px">${b}</div></div>`).join('')}</div>
+<div class="w en" style="font-size:34px;color:#83838F;margin-top:52px">#GNUTUX</div>`, 'width:1920px;top:110px;text-align:center')
+function reveal(e, t, a, b, gap = .12) {
+  const ws = e.w || (e.w = [...(e.e || e).querySelectorAll('.w')]), q = io((t - (b - .4)) / .4), el = e.e || e
+  el.style.visibility = t >= a && t < b ? 'visible' : 'hidden'
+  ws.forEach((w, i) => { const k = out((t - a - i * gap) / .8); w.style.opacity = k * (1 - q); w.style.transform = `translateY(${(1 - k) * 46 - q * 26}px)` })
+}
+window.seek = t => {
+  device('desk', DESK, t); device('phone', PHONE, t); pictures('desk', DI, t); pictures('phone', PI, t)
+  caps.forEach(c => reveal(c, t, c.a, c.b))
+  reveal(intro, t, .4, 4.2, .35); reveal(end, t, 56.7, DUR + 9, .3)
+  const g = t < 4 || t > 56.5 ? [960, 480] : [lerp(500, 1300, (Math.sin(t * .22) + 1) / 2), 560 + Math.sin(t * .31) * 120]
+  $('glow').style.transform = `translate(${g[0] - 750}px,${g[1] - 750}px) scale(${1 + Math.sin(t * Math.PI) * .012})`
+  $('glow').style.opacity = clamp(t / 1.2)
+  $('bar').style.transform = `translateY(1074px) scaleX(${t / DUR})`
+  document.body.style.opacity = clamp((DUR - t) / .7)
+}
+window.ready = Promise.all([document.fonts.load('400 20px UA', 'غ'), document.fonts.load('700 20px UA', 'غ'), ...[...document.images].map(i => i.decode())]).then(() => { seek(0); return DUR })
+</script></body></html>
