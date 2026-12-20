@@ -109,7 +109,7 @@ function layer(box, dir, list) {
 }
 layer('desk', 'desk', DI); layer('phone', 'phone', PI); layer('land', 'phone', LI); layer('pop', 'desk', EI)
 $('page').style.backgroundImage = 'url(desk/web-page.webp)'; { const i = new Image(); i.src = 'desk/web-page.webp'; i.style.display = 'none'; document.body.append(i) }
-const wins = WINS.map(([n, k, x, y, at, end]) => { const e = document.createElement('div'); e.className = 'abs win'; const l = [...Array(k).keys()].map(i => String(i).padStart(2, '0')).concat('done').map(i => { const g = new Image(); g.src = `desk/win-${n}-${i}.webp`; e.append(g); return g }); $('wins').append(e); return { e, l, x, y, at, end } })
+const wins = WINS.map(([n, k, x, y, at, end]) => { const e = document.createElement('div'); e.className = 'abs win'; const l = [...Array(EN ? k - 1 : k).keys()].map(i => String(i).padStart(2, '0')).concat('done').map(i => { const g = new Image(); g.src = `desk/win-${n}-${i}.webp`; e.append(g); return g }); $('wins').append(e); return { e, l, x, y, at, end } })
 function pictures(box, list, t) {
   const k = list.findLastIndex(x => x[0] <= t), cur = list[k], prev = list[k - 1]
   for (const i of $(box).firstElementChild.children) { i.style.visibility = 'hidden'; i.style.clipPath = ''; i.style.opacity = 1; i.style.zIndex = 0 }
@@ -159,7 +159,7 @@ const caps = CAPS.map(([a, b, kind, title, sub]) => {
   e.innerHTML = `<b>${title.split('|').map(words).join('<br>')}</b><p><span class="w">${sub}</span></p>`
   const top = kind === 'top', B = e.querySelector('b'), P = e.querySelector('p')
   e.style.cssText = top ? 'top:52px;text-align:center' : `top:${title.includes('|') ? 330 : 390}px;width:${EN ? 530 : 500}px;left:${EN ? 70 : 1360}px;text-align:start`
-  B.style.fontSize = top ? '86px' : EN ? '72px' : '84px'; P.style.fontSize = top ? '38px' : '35px'; if (!top) P.style.cssText += ';margin-top:20px;white-space:normal;line-height:1.5'
+  B.style.fontSize = top ? '86px' : EN ? '67px' : '84px'; P.style.fontSize = top ? '38px' : '35px'; if (!top) P.style.cssText += ';margin-top:20px;white-space:normal;line-height:1.5;text-wrap:balance'
   $('caps').append(e); return { a, b, e, w: [...e.querySelectorAll('.w')] }
 })
 const card = (html, css) => { const e = document.createElement('div'); e.className = 'abs'; e.style.cssText = css; e.innerHTML = html; document.body.append(e); return e }
