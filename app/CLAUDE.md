@@ -32,6 +32,8 @@ npm run test:extension
 xvfb-run -a bash test/launch.sh dist-electron/linux-unpacked/gmd-gui
 # لقطاتُ الموقعِ والمقطعُ الترويجيّ: دفعٌ إلى فرعِ shots-* ثمّ promo-* ، والنواتجُ مرفقةٌ بالجولة
 # (.github/shots بمادّةِ عرضٍ مرسومةٍ وبديلٍ عن yt-dlp، و.github/promo صفحةٌ تُصوَّرُ إطاراً إطاراً)
+# وبالإنجليزيّة: shots-en-* هنا وtest-en-* في مستودعِ الهاتف (`en.py` يترجمُ النصوصَ على الخادم)، ولقطاتُها في
+# .github/promo/img/en ؛ وpromo-* يُخرِجُ اللغتَينِ معاً. و`wins.js` للإضافةِ ونافذةِ كلِّ تنزيل
 # تنزيلٌ حقيقيٌّ من يوتيوب — شبكةٌ وبضعُ دقائق
 npm run test:download
 ```
