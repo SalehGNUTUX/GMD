@@ -1,0 +1,29 @@
+#!/usr/bin/env node
+// بديلٌ عن yt-dlp للَّقطاتِ وحدَها: المصدرُ ملفّاتُ العرضِ المحلّيّةُ لا موقعٌ حقيقيّ، والتنزيلُ بطيءٌ كي يُصوَّر
+const fs = require('fs'), path = require('path')
+const a = process.argv.slice(2), url = a[a.length - 1], has = k => a.includes(k), val = k => a[a.indexOf(k) + 1]
+const DEMO = process.env.GMD_DEMO
+const ONE = { title: 'غروب على جبال الأطلس', uploader: 'قناة الطبيعة', duration_string: '2:30', duration: 150, resolution: '1920x1080', ext: 'mp4', view_count: 128400,
+  description: 'مشهد هادئ للشمس وهي تغيب خلف قمم الأطلس.\n\nصُوِّر في آخر النهار من الجهة الجنوبيّة.\n00:00 البداية\n01:10 الشمس عند الأفق\n02:05 أوّل الليل' }
+const LIST = ['01 - قمم الثلج', '02 - بحيرة الفجر', '03 - شفق بنفسجي']
+const say = o => { console.log(JSON.stringify(o)); process.exit(0) }
+if (has('--version')) { console.log('2099.01.01'); process.exit(0) }
+const list = url.includes('list=')
+if (has('--flat-playlist')) say(list ? { _type: 'playlist', title: 'رحلة في الطبيعة', entries: LIST.map((title, i) => ({ id: 'v' + i, title, duration_string: '2:30' })) } : ONE)
+if (has('--dump-json')) say(ONE)
+;(async () => {
+  const work = val('-P'), audio = has('-x') || has('--extract-audio')
+  const items = list ? LIST.map(t => ['رحلة في الطبيعة', t]) : [['', { atlas: 'غروب على جبال الأطلس', desert: 'ليل الصحراء', ocean: 'صباح على المحيط', evening: 'نسيم المساء' }[/v=(\w+)/.exec(url)?.[1]] || ONE.title]]
+  const pace = +(/pace=(\d+)/.exec(url)?.[1] || 60)
+  for (const [n, [folder, title]] of items.entries()) {
+    const src = [['video', 'mp4'], ['audio', 'mp3']].map(([d, e]) => path.join(DEMO, d, folder, title + '.' + e)).find(f => fs.existsSync(f))
+    const out = path.join(work, folder, path.basename(src)), size = fs.statSync(src).size
+    if (list) { console.log(`[download] Downloading item ${n + 1} of ${items.length}`); console.log(`GMDN|${out}`) }
+    console.log(`GMDI|null|${size}|${title}`)
+    for (let i = 1; i <= 100; i++) { console.log(`GMDP|downloading|${Math.round(size * i / 100)}|${size}|NA|NA|NA|NA`); await new Promise(r => setTimeout(r, pace)) }
+    console.log(`GMDP|finished|${size}|${size}|NA|NA|NA|NA`)
+    fs.mkdirSync(path.dirname(out), { recursive: true }); fs.copyFileSync(src, out)
+    if (list) console.log(`GMDK|Demo|v${n}`)
+    console.log(`GMDF|${out}`)
+  }
+})()

@@ -541,8 +541,8 @@ const get = u => new Promise((res, rej) => http.get(u, r => { let d=''; r.on('da
   check('clicking another file of the task plays it there', await waitFor(`${bar}?.innerText.includes('song2.mp3') && !${sound}.paused`, 8000))
   // فيديو يبدأُ فيسكتُ الصوت
   await evalJS(`document.querySelector('[data-side=gallery]').click()`)
-  await waitFor(`!!document.querySelector('[data-play-all]')`, 8000)
-  await evalJS(`document.querySelector('[data-play-all]').click()`)
+  check('the gallery reopens at the folder left open', await waitFor(`!!document.querySelector('[data-start-all]') && document.querySelectorAll('[data-row=play]').length === 2`, 8000))
+  await evalJS(`document.querySelector('[data-start-all]').click()`)
   check('a video that starts pauses the audio', await waitFor(`!!document.querySelector('[data-player=paused]') && document.querySelector('[data-watch] video')?.paused === false`, 8000))
   await evalJS(`document.querySelector('[data-watch-close]').click()`)
   await evalJS(`document.querySelector('[data-player] [data-toggle]').click()`)
