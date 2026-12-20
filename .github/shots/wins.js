@@ -63,7 +63,7 @@ let kid
   await pop.js(`document.querySelector('[data-tab=links]').click()`); await snap('ext-links')
   await pop.js(`[...document.querySelectorAll('.link')].filter(e => /iso|mp3/.test(e.textContent)).forEach(e => e.querySelector('input').click())`); await snap('ext-picked')
   await pop.js(`document.querySelector('[data-tab=media]').click()`)
-  await pop.js(`document.querySelector('.card button.main').click()`); await until('sent', () => pop.js(`document.querySelector('.card button.main').textContent.includes('أُرسل')`)).catch(e => console.log(e.message)); await snap('ext-sent')
+  await pop.js(`document.querySelector('.card button.main').click()`); await until('sent', () => pop.js(`document.querySelector('.card button.main').textContent.includes('✓')`), 8000); await snap('ext-sent')
   await pop.js(`document.getElementById('getLinks').click()`)
 
   // نافذةٌ لكلِّ تنزيل
