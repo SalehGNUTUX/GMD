@@ -26,9 +26,10 @@ import { AlertTriangle, ArrowUpCircle, X, Loader2 } from 'lucide-react'
 import UpdateDialog from './components/UpdateDialog'
 import { readUpdatePrefs } from './components/UpdateManager'
 import { finishHistory, settleOrphans, startHistory } from './history'
-import { clearPosition, loadQueue, loadVolume, mediaUrl, positionOf, savePosition, saveQueue, saveVolume } from './library'
+import { clearPosition, loadQueue, loadVolume, mediaUrl, positionOf, savePosition, saveQueue, saveVolume, setWatching } from './library'
 import { readSettings } from './settings'
 import { isLive, useJobs } from './hooks'
+import { PlayerContext } from './stage'
 import { browserStep, nameFromUrl } from './requests'
 import { percentText } from './format'
 
@@ -126,7 +127,15 @@ function App() {
   useEffect(() => {
     if (!queueRestored.current) { queueRestored.current = true; return }
     saveQueue(queue, trackIndex)
+    if (queue.length) setWatching(queue.map(e => e.path), trackIndex)
   }, [queue, trackIndex])
+
+  // لا يعملُ صوتانِ معاً: ما بدأَ يُوقِفُ ما سبقَه، فيديو كانَ أو صوتاً
+  useEffect(() => {
+    const one = e => document.querySelectorAll('audio, video').forEach(m => { if (m !== e.target && !m.paused) m.pause() })
+    document.addEventListener('play', one, true)
+    return () => document.removeEventListener('play', one, true)
+  }, [])
 
   // مصدرُ الصوتِ يتغيّرُ مع المقطع، ويُستأنَفُ من موضعِه المحفوظ
   useEffect(() => {
@@ -182,7 +191,7 @@ function App() {
       el.currentTime = seconds
       setPosition(seconds)
     },
-    jump: (i) => { setTrackIndex(i); setPlaying(true) },
+    jump: (i) => { if (i === trackIndex) playCurrent(); setTrackIndex(i); setPlaying(true) },
     stop: () => {
       audioRef.current?.pause()
       setQueue([])
@@ -192,13 +201,15 @@ function App() {
     },
   }
 
-  /** يبدأُ صفّاً جديداً من المعرض. */
+  /** يبدأُ صفّاً جديداً من المعرضِ أو من مهمّة، ويبقى صاحبُه حيثُ هو: المشغّلُ في الأسفل. */
   const startQueue = (entries, index) => {
+    // المقطعُ نفسُه محمَّلٌ فلا يُعيدُ `src` تحميلَه، فيُشغَّلُ من هنا
+    if (entries[index]?.path === currentTrack?.path) playCurrent()
     setQueue(entries)
     setTrackIndex(index)
     setPlaying(true)
-    setCurrentView('player')
   }
+  const heard = { play: startQueue, toggle: playerApi.toggle, path: currentTrack?.path, playing }
 
   // المقطعُ الجاهزُ يُشغَّلُ إن كانَ المستخدمُ قد طلبَ التشغيل، ويُستأنَفُ من موضعِه
   const onLoadedMetadata = () => {
@@ -223,7 +234,7 @@ function App() {
   const onEnded = () => {
     if (currentTrack) clearPosition(currentTrack.path)
     if (trackIndex + 1 < queue.length) { setTrackIndex(trackIndex + 1); setPlaying(true) }
-    else setPlaying(false)
+    else { setPlaying(false); setWatching(queue.map(e => e.path), 0) }
   }
 
   // ما بقيَ موسوماً «يجري» من جلسةٍ سابقةٍ محاولةٌ انقطعت: لا مهمّةَ تنجو من
@@ -497,7 +508,7 @@ function App() {
 
       {/* Main Content */}
       <div className="flex-1 min-h-0 flex">
-      {sidebar && <Sidebar view={currentView} onSelect={setCurrentView} running={live.length} playerOpen={!!currentTrack && currentView !== 'player'} />}
+      {sidebar && <Sidebar view={currentView} onSelect={setCurrentView} running={live.length} />}
       <main className="flex-1 min-w-0 relative overflow-hidden">
         <AnimatePresence mode="wait">
           <motion.div
@@ -509,7 +520,7 @@ function App() {
             className="h-full overflow-y-auto p-6"
           >
             <div className="max-w-4xl mx-auto">
-              {renderView()}
+              <PlayerContext.Provider value={heard}>{renderView()}</PlayerContext.Provider>
             </div>
           </motion.div>
         </AnimatePresence>

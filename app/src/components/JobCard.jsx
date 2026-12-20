@@ -1,13 +1,15 @@
-import React, { useEffect, useState } from 'react'
+import React, { useContext, useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import {
-  Loader2, CheckCircle, XCircle, Clock, Zap, Play, ExternalLink, FolderOpen, Share2, Pin, RotateCcw,
+  Loader2, CheckCircle, XCircle, Clock, Zap, Play, Pause, ExternalLink, FolderOpen, Share2, Pin, RotateCcw,
   PictureInPicture2, X, Copy, Mail, Bluetooth, Smartphone, GripVertical, Check, Ban, Layers, FileText, Info, Link2, Globe,
 } from 'lucide-react'
 import { bytes, clock, percentText, stamp } from '../format'
 import { categoryOf, extOf } from '../fileKinds'
 import { baseName, positionOf, watchingIn } from '../library'
 import Preview from './MediaPreview'
+import ConfirmDialog from './ConfirmDialog'
+import { PlayerContext, stage } from '../stage'
 import { errorLine } from '../history'
 import { isLive, useDirs } from '../hooks'
 
@@ -124,17 +126,26 @@ function Details({ job, type, folder, onItem, showing }) {
 export default function JobCard({ job, mini = false, full = false, onPreview }) {
   const { t } = useTranslation()
   const dirs = useDirs()
-  const [panel, setPanel] = useState(null)      // 'share' | 'preview' | 'error'
+  const player = useContext(PlayerContext)
+  const [left] = useState(() => (mini ? null : stage.jobs.get(job.jobId)) || null)   // فيديو تُرِكَ مفتوحاً هنا
+  const [panel, setPanel] = useState(left ? 'preview' : null)      // 'share' | 'preview' | 'error'
   const [output, setOutput] = useState('')
-  const [item, setItem] = useState(null)        // ما نُقِرَ في قائمةِ الملفّات: `{ file }` جديدٌ لكلِّ نقرة
+  const [item, setItem] = useState(left && { file: left })        // ما نُقِرَ في قائمةِ الملفّات: `{ file }` جديدٌ لكلِّ نقرة
   const [showing, setShowing] = useState('')
   const [copied, setCopied] = useState(false)
+  const [asking, setAsking] = useState(false)
   const copyLink = () => { navigator.clipboard.writeText(job.url); setCopied(true); setTimeout(() => setCopied(false), 2000) }
   const live = isLive(job)
   const file = job.files[0] || ''
   const type = file ? categoryOf(extOf(file)) : ''
   const previewable = ['video', 'audio', 'images'].includes(type)
   const shows = job.files.filter(f => ['video', 'audio', 'images'].includes(categoryOf(extOf(f))))
+  // الصوتُ إلى المشغّلِ الباقي في أسفلِ البرنامج، فلا يقطعُه الخروجُ من القسم؛ وما يُرى يُعرَضُ هنا
+  const audios = player ? shows.filter(f => categoryOf(extOf(f)) === 'audio') : []
+  const visuals = shows.filter(f => !audios.includes(f))
+  const listens = audios.length > 0 && !visuals.length
+  const mine = audios.includes(player?.path)
+  const listen = f => player.play(audios.map(p => ({ path: p, name: baseName(p), isAudio: true })), f ? audios.indexOf(f) : watchingIn(audios))
   const watched = job.status === 'done' && previewable && panel !== 'preview' && (watchingIn(shows) > 0 || positionOf(shows[0], 0) > 0)
   const folder = job.savePath || dirName(file)
   const pinnable = job.status === 'done' && file && dirs && dirs[type]?.path !== folder
@@ -143,10 +154,11 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
     if (job.status === 'failed') window.electronAPI.jobOutput(job.jobId).then(o => setOutput(o || ''))
   }, [job.status])
 
-  const toggle = p => { const next = panel === p ? null : p; setPanel(next); setItem(null); setShowing(''); onPreview?.(next === 'preview') }
+  const toggle = p => { const next = panel === p ? null : p; setPanel(next); setItem(null); setShowing(''); stage.jobs.delete(job.jobId); onPreview?.(next === 'preview') }
   /** نقرةٌ على ملفٍّ من القائمة: يُشغَّلُ هنا، وما لا يُعايَنُ يفتحُه النظام. */
   const openItem = f => {
     if (!shows.includes(f)) { window.electronAPI.galleryOpen(f); return }
+    if (audios.includes(f)) { listen(f); return }
     setItem({ file: f }); setPanel('preview'); onPreview?.(true)
   }
   const known = live && job.percent !== null && job.percent !== undefined
@@ -173,7 +185,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
         </div>
         {known && <span dir="ltr" className="font-mono text-lg font-semibold text-gmd-100 tabular-nums">{percentText(job.percent)}</span>}
         {!live && !mini && (
-          <button onClick={() => window.electronAPI.jobsDismiss([job.jobId])} data-dismiss title={t('job.dismiss')} aria-label={t('job.dismiss')}
+          <button onClick={() => setAsking(true)} data-dismiss title={t('job.dismiss')} aria-label={t('job.dismiss')}
             className="p-1 rounded-lg text-dark-400 hover:text-white hover:bg-dark-700"><X className="w-4 h-4" /></button>
         )}
       </div>
@@ -196,7 +208,7 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       )}
       <Stages job={job} />
 
-      {(full || panel === 'info') && <Details job={job} type={type} folder={folder} onItem={openItem} showing={showing} />}
+      {(full || panel === 'info') && <Details job={job} type={type} folder={folder} onItem={openItem} showing={mine ? player.path : panel === 'preview' ? showing : ''} />}
       {job.status === 'done' && (
         <div className="text-xs text-dark-300 space-y-1">
           {!full && panel !== 'info' && <p dir="ltr" className="break-all text-start">{folder}</p>}
@@ -218,7 +230,9 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
         {job.status !== 'done' && job.folder && <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.openFolder(job.folder)} />}
         {job.status === 'done' && file && (
           <>
-            {previewable && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : watched ? 'player.continue' : 'job.play')} onClick={() => toggle('preview')}
+            {listens && <Action icon={mine && player.playing ? Pause : Play} label={t(mine && player.playing ? 'player.pause' : mine || watched ? 'player.continue' : 'job.play')} data-listen
+              onClick={() => (mine ? player.toggle() : listen())} tone="border-gmd-500 bg-gmd-600 text-white hover:bg-gmd-500" />}
+            {previewable && !listens && <Action icon={panel === 'preview' ? X : Play} label={panel === 'preview' ? t('common.close') : t(type === 'images' ? 'job.preview' : watched ? 'player.continue' : 'job.play')} onClick={() => toggle('preview')}
               tone="border-gmd-500 bg-gmd-600 text-white hover:bg-gmd-500" />}
             <Action icon={ExternalLink} label={t('job.open')} title={t('files.open')} onClick={() => window.electronAPI.galleryOpen(file)} />
             <Action icon={FolderOpen} label={t('job.folder')} onClick={() => window.electronAPI.galleryReveal(file)} />
@@ -236,7 +250,9 @@ export default function JobCard({ job, mini = false, full = false, onPreview }) 
       </div>
 
       {panel === 'share' && file && <Share file={file} />}
-      {panel === 'preview' && file && <Preview files={shows} pick={item} onAt={setShowing} />}
+      {panel === 'preview' && file && <Preview files={visuals} pick={item} paused={!!left && item?.file === left} onAt={f => { setShowing(f); if (!mini) stage.jobs.set(job.jobId, f) }} />}
+      <ConfirmDialog open={asking} title={t('job.removeTitle')} message={t('job.removeConfirm', { n: 1 })} confirmLabel={t('job.remove')}
+        onCancel={() => setAsking(false)} onConfirm={() => { setAsking(false); stage.jobs.delete(job.jobId); window.electronAPI.jobsDismiss([job.jobId]) }} />
       {panel === 'error' && <pre dir="ltr" className="max-h-40 overflow-auto rounded-xl bg-dark-950 p-3 text-xs text-red-200 whitespace-pre-wrap break-all select-text">{output.slice(-4000)}</pre>}
     </div>
   )

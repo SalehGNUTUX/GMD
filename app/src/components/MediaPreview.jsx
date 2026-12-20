@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useTranslation } from 'react-i18next'
-import { Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw, Maximize, Minimize } from 'lucide-react'
+import { Play, Pause, SkipBack, SkipForward, RotateCcw, RotateCw, Maximize, Minimize, Expand } from 'lucide-react'
 import { categoryOf, extOf } from '../fileKinds'
+import { stage } from '../stage'
 import { baseName, clearPosition, clockOf, mediaUrl, positionOf, savePosition, setWatching, watchingIn } from '../library'
 
 function Key({ icon: Icon, label, text, className = '', ...rest }) {
@@ -15,9 +16,11 @@ function Key({ icon: Icon, label, text, className = '', ...rest }) {
 
 /**
  * معاينةُ ما نزل. وملفّاتُ القائمةِ تتوالى فيها: السابقُ والتالي، وما انتهى يليه ما بعدَه.
- * وملءُ الشاشةِ للإطارِ كلِّه لا للمقطعِ وحدَه، فتبقى الأزرارُ معه.
+ * وملءُ الشاشةِ وضعان: الإطارُ كلُّه فتبقى أزرارُنا معه، أو المقطعُ وحدَه بأدواتِ Chromium.
+ * والنقرتانِ وحرفُ F لآخرِ ما اختارَه المستخدمُ منهما.
+ * و[paused] لمن عادَ إلى قسمٍ تركَ فيه فيديو: يجدُه واقفاً حيثُ توقّف، لا يعملُ من تلقائِه.
  */
-export default function MediaPreview({ files, pick = null, onAt }) {
+export default function MediaPreview({ files, pick = null, onAt, paused = false }) {
   const { t } = useTranslation()
   const [at, setAt] = useState(() => (pick?.file ? Math.max(0, files.indexOf(pick.file)) : watchingIn(files)))
   const [resumed, setResumed] = useState(0)
@@ -41,10 +44,12 @@ export default function MediaPreview({ files, pick = null, onAt }) {
   useEffect(() => { if (pick && files.includes(pick.file)) setAt(files.indexOf(pick.file)) }, [pick])
   useEffect(() => { onAt?.(file) }, [file])
   useEffect(() => { if (pick) box.current?.scrollIntoView({ block: 'nearest', behavior: 'smooth' }) }, [pick])
+  const quiet = useRef(paused ? file : null)
+  useEffect(() => { if (file !== quiet.current) quiet.current = null }, [file])
   const go = n => { if (n >= 0 && n < files.length) setAt(n) }
   // إكمالُ المشاهدة: الموضعُ يُكتَبُ كلَّ خمسِ ثوانٍ وعندَ الإيقافِ والإغلاق، وما بلغَ آخرَه يُمحى موضعُه
   const saved = useRef(0)
-  const keep = m => { if (m && m.currentTime > 0 && !m.ended) { saved.current = m.currentTime; savePosition(file, m.currentTime) } }
+  const keep = m => { if (m && m.currentTime > 0 && !m.ended) { saved.current = m.currentTime; savePosition(file, m.currentTime); stage.times.set(file, m.currentTime) } }
   useEffect(() => {
     setWatching(files, i)
     setResumed(0)
@@ -54,7 +59,7 @@ export default function MediaPreview({ files, pick = null, onAt }) {
     return () => { window.removeEventListener('pagehide', leave); leave() }
   }, [file])
   useEffect(() => { if (resumed) { const id = setTimeout(() => setResumed(0), 8000); return () => clearTimeout(id) } }, [resumed])
-  const onLoadedMetadata = e => { const p = positionOf(file, e.target.duration); if (p) { e.target.currentTime = p; setResumed(p) } }
+  const onLoadedMetadata = e => { const p = (quiet.current === file && stage.times.get(file)) || positionOf(file, e.target.duration); if (p) { e.target.currentTime = p; setResumed(p) } }
   const onEnded = () => {
     clearPosition(file)
     if (i + 1 < files.length) go(i + 1)
@@ -63,7 +68,9 @@ export default function MediaPreview({ files, pick = null, onAt }) {
   const restart = () => { media.current.currentTime = 0; clearPosition(file); setResumed(0) }
   const skip = s => { const m = media.current; if (m) m.currentTime = Math.min(Math.max(0, m.currentTime + s), m.duration || Infinity) }
   const toggle = () => { const m = media.current; if (m) m.paused ? m.play().catch(() => {}) : m.pause() }
-  const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : box.current?.requestFullscreen())
+  /** [mode] إمّا `keys` للإطارِ بأزرارِه أو `clip` للمقطعِ وحدَه. */
+  const fill = mode => { localStorage.setItem('gmd-full', mode); (mode === 'clip' ? media : box).current?.requestFullscreen() }
+  const fullscreen = () => (document.fullscreenElement ? document.exitFullscreen() : fill(localStorage.getItem('gmd-full') === 'clip' ? 'clip' : 'keys'))
   // عنصرُ الوسائطِ يفهمُ الأسهمَ والمسافةَ وحدَه بخطوتِه، فيُسبَقُ إليها في طورِ الالتقاط
   const onKey = e => {
     const act = { ArrowLeft: () => skip(-10), ArrowRight: () => skip(10), n: () => go(i + 1), p: () => go(i - 1), f: type === 'video' && fullscreen }[e.key]
@@ -71,14 +78,14 @@ export default function MediaPreview({ files, pick = null, onAt }) {
     e.preventDefault(); e.stopPropagation(); act()
   }
   const props = {
-    ref: media, src, controls: true, autoPlay: true,
+    ref: media, src, controls: true, autoPlay: quiet.current !== file,
     onPlay: () => { setPlaying(true); showName() }, onPause: e => { setPlaying(false); showName(); keep(e.target) }, onSeeking: showName, onVolumeChange: showName, onEnded, onLoadedMetadata,
     onTimeUpdate: e => { if (Math.abs(e.target.currentTime - saved.current) >= 5) keep(e.target) },
   }
   return (
     <div ref={box} data-preview={i} onKeyDownCapture={e => { showName(); onKey(e) }} onClickCapture={showName} className={full ? 'h-screen flex flex-col bg-black' : 'space-y-2'}>
       {type === 'video' && <div onMouseMove={showName} className={`relative ${full ? 'flex-1 min-h-0' : ''}`}>
-        <video key={file} {...props} controlsList="nofullscreen" onDoubleClick={fullscreen} className={full ? 'w-full h-full bg-black' : 'w-full max-h-[60vh] rounded-xl bg-black'} />
+        <video key={file} {...props} onDoubleClick={e => { e.preventDefault(); fullscreen() }} className={full ? 'w-full h-full bg-black' : 'w-full max-h-[60vh] rounded-xl bg-black'} />
         <div data-name={named ? 'on' : 'off'} aria-hidden="true"
           className={`absolute top-0 inset-x-0 px-4 pt-3 pb-8 pointer-events-none rounded-t-xl text-center transition-opacity duration-500 ${named ? 'opacity-100' : 'opacity-0'}`}
           style={{ background: 'linear-gradient(rgba(0,0,0,.75), transparent)', color: '#fff' }}>
@@ -96,7 +103,10 @@ export default function MediaPreview({ files, pick = null, onAt }) {
             <Key icon={RotateCw} label={t('player.forward10')} text="10" data-forward onClick={() => skip(10)} />
           </>}
           {files.length > 1 && <Key icon={SkipForward} label={t('player.next')} data-next disabled={i === files.length - 1} onClick={() => go(i + 1)} />}
-          {type === 'video' && <Key icon={full ? Minimize : Maximize} label={t(full ? 'player.exitFull' : 'player.full')} onClick={fullscreen} />}
+          {type === 'video' && <>
+            <Key icon={full ? Minimize : Maximize} label={t(full ? 'player.exitFull' : 'player.fullKeys')} data-full="keys" onClick={() => (full ? document.exitFullscreen() : fill('keys'))} />
+            <Key icon={Expand} label={t('player.fullClip')} data-full="clip" onClick={() => fill('clip')} />
+          </>}
         </div>
       )}
       {resumed > 0 && (

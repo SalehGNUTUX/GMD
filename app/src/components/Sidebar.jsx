@@ -4,7 +4,7 @@ import { Home, Activity } from 'lucide-react'
 import { menuGroups } from '../menu'
 
 /** القائمةُ الجانبيّة: أقسامُ البطاقاتِ نفسُها، وتبقى ظاهرةً والقسمُ يُفتَحُ بجانبِها. */
-export default function Sidebar({ view, onSelect, running = 0, playerOpen = false }) {
+export default function Sidebar({ view, onSelect, running = 0 }) {
   const { t } = useTranslation()
   // «رابط مباشر» و«الملفّات» بابانِ لشاشةٍ واحدة: يُبرَزُ ما نُقِرَ منهما
   const [picked, setPicked] = useState('')
@@ -26,7 +26,7 @@ export default function Sidebar({ view, onSelect, running = 0, playerOpen = fals
 
   return (
     <nav aria-label={t('menu.sidebar')} data-sidebar
-      className={`w-60 flex-shrink-0 h-full overflow-y-auto border-e border-dark-700/50 bg-dark-900/60 p-3 space-y-4 ${playerOpen ? 'pb-24' : ''}`}>
+      className="w-60 flex-shrink-0 h-full overflow-y-auto border-e border-dark-700/50 bg-dark-900/60 p-3 space-y-4">
       <div className="space-y-0.5">
         {Row({ id: 'menu', icon: Home, color: 'from-gmd-700 to-gmd-500', label: 'menu.home' })}
         {Row({ id: 'tasks', icon: Activity, color: 'from-rose-600 to-orange-500', label: 'menu.tasks', desc: 'descriptions.tasks', badge: running })}
