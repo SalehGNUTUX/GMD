@@ -384,9 +384,10 @@ footer p+p{margin-top:0.4rem}
 
   <section id="promo">
     <div class="head">
-      <h2><span data-lang="ar">شاهده في دقيقة</span><span data-lang="en">See it in a minute</span></h2>
+      <h2><span data-lang="ar">جولة سريعة</span><span data-lang="en">Quick tour</span></h2>
     </div>
-    <video class="promo" controls preload="none" playsinline width="1920" height="1080" poster="promo/gmd-promo.webp" src="promo/gmd-promo.mp4"></video>
+    <video class="promo" data-lang="ar" controls preload="none" playsinline width="1920" height="1080" poster="promo/gmd-promo.webp" src="promo/gmd-promo.mp4"></video>
+    <video class="promo" data-lang="en" controls preload="none" playsinline width="1920" height="1080" poster="promo/gmd-promo-en.webp" src="promo/gmd-promo-en.mp4"></video>
   </section>
 
   <section id="features">
@@ -662,6 +663,7 @@ footer p+p{margin-top:0.4rem}
 <script>
 function setLang(lang){
   document.documentElement.lang = lang;
+  document.querySelectorAll('video.promo').forEach(function (v) { v.pause(); });
   document.documentElement.dir  = lang === 'ar' ? 'rtl' : 'ltr';
   document.getElementById('btnAR').setAttribute('aria-pressed', lang === 'ar');
   document.getElementById('btnEN').setAttribute('aria-pressed', lang === 'en');
