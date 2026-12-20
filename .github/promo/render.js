@@ -17,7 +17,7 @@ const sleep = ms => new Promise(r => setTimeout(r, ms))
   const send = (method, params = {}) => new Promise(r => { pend.set(++id, r); ws.send(JSON.stringify({ id, method, params })) })
   const js = async expression => { const m = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true }); if (m.result?.exceptionDetails) throw new Error(m.result.exceptionDetails.exception?.description || 'js'); return m.result.result.value }
   await send('Page.enable'); await send('Emulation.setDeviceMetricsOverride', { width: 1920, height: 1080, deviceScaleFactor: 1, mobile: false })
-  await send('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}/promo.html` })
+  await send('Page.navigate', { url: `http://127.0.0.1:${srv.address().port}/promo.html${process.env.PROMO_LANG === 'en' ? '?en' : ''}` })
   while (!await js('!!window.ready').catch(() => false)) await sleep(100)
   const dur = await js('window.ready'), [k, n] = part.split('/').map(Number)
   const frames = part === '--stills' ? list.split(',').map(x => Math.round(x * FPS)) : Array.from({ length: dur * FPS }, (_, i) => i).filter(i => i % n === k)

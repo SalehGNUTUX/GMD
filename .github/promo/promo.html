@@ -28,6 +28,8 @@ body{font-family:'UA',sans-serif;color:#F4F4F6;position:relative}
 #pop i{position:absolute;inset:0}#pop img{position:absolute;left:0;top:0;width:640px;height:auto;display:block}
 #cur{width:54px;height:54px;z-index:9}#cur svg{width:54px;height:54px;filter:drop-shadow(0 4px 6px rgba(0,0,0,.6))}#ring{width:90px;height:90px;border-radius:50%;border:6px solid #F87171}
 .win{width:600px;height:326px;border-radius:12px;overflow:hidden;box-shadow:0 0 0 1.5px #55555f,0 40px 80px -12px #000}.win img{position:absolute;inset:0;width:100%;height:100%}
+html[dir=ltr] #web .top{flex-direction:row}html[dir=ltr] #web .top svg:first-child{transform:scaleX(-1)}html[dir=ltr] #web .adr{direction:ltr;justify-content:flex-start}
+html[dir=ltr] #pop{left:934px;transform-origin:610px 0}html[dir=ltr] #bar{transform-origin:0 0}
 .cap{width:1920px;white-space:nowrap}
 .cap b{display:block;font-weight:700;line-height:1.3}
 .cap span.w{display:inline-block;will-change:transform,opacity}
@@ -44,6 +46,9 @@ body{font-family:'UA',sans-serif;color:#F4F4F6;position:relative}
 <div id="wins"></div><div id="caps"></div>
 <div id="bar" class="abs"></div>
 <script>
+// ‏?en: الشروحُ إنجليزيّةٌ والمشهدُ كلُّه معكوس، فالواجهةُ نفسُها من اليسار
+const EN = location.search === '?en'; if (EN) { document.documentElement.lang = 'en'; document.documentElement.dir = 'ltr' }
+const WIDTH = { desk: 1600, web: 1600, phone: 450, land: 1000 }
 const DUR = 78
 const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x))
 const out = x => 1 - Math.pow(1 - clamp(x), 4), io = x => { x = clamp(x); return x < .5 ? 8 * x ** 4 : 1 - Math.pow(-2 * x + 2, 4) / 2 }
@@ -92,6 +97,12 @@ const CAPS = [
   [66, 68, 'side', 'وأكثر', 'ترجمات وأغلفة ونصوص'],
   [68.2, 72, 'top', 'فاتح أو داكن', 'بالعربيّة والإنجليزيّة'],
 ]
+const TEXT = [
+  ['One app for desktop and phone', 'GNU/Linux and Android'], ['Paste|a link', 'It knows the video before you download'], ['Get the|best quality', 'Honest progress, faster split downloads'], ['Or a whole|playlist', 'Each item lands as soon as it is done'],
+  ['Right from|your browser', 'With an add-on for Firefox and Chrome'], ['Every link|on the page', 'Tick what you want, send it all at once'], ['A window for|each download', 'Follow it on its own, above your work'], ['It tells you|when done', 'Play, open the folder or share'],
+  ['All your tasks in view', 'Resume from where they stopped'], ['Changed your mind? Undo', 'A confirmation first, then time to undo'], ['A tidy|gallery', 'Video, audio and your playlists'], ['Watch|in place', 'Come back and pick up where you left'],
+  ['Audio follows you everywhere', 'A player that stays until you close it'], ['Full|control', 'Volume, seeking and the next clip'], ['Convert', 'To the format your device accepts'], ['Trim', 'Keep only the part you need'], ['Shrink', 'Smaller files, quality kept'], ['And more', 'Subtitles, covers and text'], ['Light or dark', 'In English and Arabic']]
+if (EN) CAPS.forEach((c, i) => c.splice(3, 2, ...TEXT[i]))
 const imgs = {}
 function layer(box, dir, list) {
   for (const n of new Set(list.map(x => x[1]))) { const i = new Image(); i.src = `${dir}/${n}.webp`; i.style.visibility = 'hidden'; $(box).firstElementChild.append(i); imgs[box + n] = i }
@@ -104,17 +115,19 @@ function pictures(box, list, t) {
   for (const i of $(box).firstElementChild.children) { i.style.visibility = 'hidden'; i.style.clipPath = ''; i.style.opacity = 1; i.style.zIndex = 0 }
   const d = cur[2] === 'wipe' ? 1.3 : cur[2] || 0, p = d ? clamp((t - cur[0]) / d) : 1, c = imgs[box + cur[1]]
   c.style.visibility = 'visible'; c.style.zIndex = 2
-  if (p < 1 && prev) { imgs[box + prev[1]].style.visibility = 'visible'; if (cur[2] === 'wipe') c.style.clipPath = `inset(0 0 0 ${100 - io(p) * 100}%)`; else c.style.opacity = p }
+  if (p < 1 && prev) { imgs[box + prev[1]].style.visibility = 'visible'; if (cur[2] === 'wipe') c.style.clipPath = EN ? `inset(0 ${100 - io(p) * 100}% 0 0)` : `inset(0 0 0 ${100 - io(p) * 100}%)`; else c.style.opacity = p }
 }
 function device(box, keys, t) {
   let v = keys[0].slice(2)
   for (const [at, d, ...to] of keys) if (t >= at) { const k = d ? io((t - at) / d) : 1; v = v.map((x, i) => lerp(x, to[i], k)) }
+  if (EN) v = [1920 - v[0] - WIDTH[box] * v[2], v[1], v[2], -v[3], v[4]]
   const drift = Math.sin(t * .7 + (box === 'phone' ? 1.4 : 0)) * 5
   $(box).style.transform = `translate(${v[0]}px,${v[1] + drift}px) rotate(${v[3]}deg) scale(${v[2]})`; $(box).style.opacity = v[4]
 }
 function zoom(t) {
   let v = ZOOM[0].slice(2)
   for (const [at, d, ...to] of ZOOM) if (t >= at) { const k = d ? io((t - at) / d) : 1; v = v.map((x, i) => lerp(x, to[i], k)) }
+  if (EN) v[1] = 1 - v[1]
   const [z, x, y] = v, px = clamp(.5 - x * z, 1 - z, 0) * 1600, py = clamp(.5 - y * z, 1 - z, 0) * 1000
   $('desk').firstElementChild.style.transform = `translate(${px}px,${py}px) scale(${z})`
 }
@@ -124,8 +137,9 @@ function browser(t) {
   const links = t >= 24.75, one = t >= 25.35 && t < 25.85
   pictures('pop', EI, t)
   if (one) { const l = imgs['popext-links'], p = imgs['popext-picked']; l.style.visibility = 'visible'; p.style.clipPath = 'inset(0 0 58% 0)' }
-  const o = out((t - 21.6) / .5); $('pop').style.height = lerp(859, 685, links ? out((t - 24.75) / .35) : 0) + 'px'; $('pop').style.transform = `scale(${lerp(.82, 1, o)})`; $('pop').style.opacity = t < 21.6 ? 0 : o
+  const o = out((t - 21.6) / .5), tall = n => { const i = imgs['popext-' + n]; return 640 * i.naturalHeight / i.naturalWidth }; $('pop').style.height = lerp(tall('media'), tall('links'), links ? out((t - 24.75) / .35) : 0) + 'px'; $('pop').style.transform = `scale(${lerp(.82, 1, o)})`; $('pop').style.opacity = t < 21.6 ? 0 : o
   let c = CUR[0].slice(1); CUR.forEach(([at, ...to], i) => { const d = i ? Math.min(.65, at - CUR[i - 1][0]) : 0, k = d ? io((t - at + d) / d) : 0; c = c.map((v, j) => lerp(v, to[j], k)) })
+  if (EN) c[0] = 1600 - c[0]
   const hit = CLICKS.findLast(x => x <= t), q = hit ? (t - hit) / .45 : 2, press = q < .4 ? .86 : 1
   $('cur').style.transform = `translate(${c[0] - 9}px,${c[1] - 5}px) scale(${press})`; $('cur').style.opacity = clamp((t - 20.9) / .3)
   $('ring').style.transform = `translate(${c[0] - 45}px,${c[1] - 45}px) scale(${.3 + q * .8})`; $('ring').style.opacity = q < 1 ? 1 - q : 0
@@ -135,7 +149,7 @@ function windows(t) {
   for (const { e, l, x, y, at, end } of wins) {
     const on = t >= at && t < 36.3, n = l.length - 1, i = t >= end ? n : Math.min(n - 1, Math.floor((t - at) / (end - at) * n)), k = out((t - at) / .55), q = io((t - 35.5) / .7), b = t >= end ? Math.sin(clamp((t - end) / .5) * Math.PI) * .045 : 0
     e.style.visibility = on ? 'visible' : 'hidden'; e.style.opacity = k * (1 - q); e.style.zIndex = t >= end ? 5 + Math.round(end * 10 - 320) : 1
-    e.style.transform = `translate(${x}px,${y + (1 - k) * 60 + q * 80 + Math.sin(t * .8 + x) * 3}px) scale(${lerp(.86, 1, k) + b})`
+    e.style.transform = `translate(${EN ? 1320 - x : x}px,${y + (1 - k) * 60 + q * 80 + Math.sin(t * .8 + x) * 3}px) scale(${lerp(.86, 1, k) + b})`
     l.forEach((g, j) => { g.style.visibility = on && j === i ? 'visible' : 'hidden' })
   }
 }
@@ -144,15 +158,15 @@ const caps = CAPS.map(([a, b, kind, title, sub]) => {
   const e = document.createElement('div'); e.className = 'abs cap'
   e.innerHTML = `<b>${title.split('|').map(words).join('<br>')}</b><p><span class="w">${sub}</span></p>`
   const top = kind === 'top', B = e.querySelector('b'), P = e.querySelector('p')
-  e.style.cssText = top ? 'top:52px;text-align:center' : `top:${title.includes('|') ? 330 : 390}px;width:500px;left:1360px;text-align:start`
-  B.style.fontSize = top ? '86px' : '84px'; P.style.fontSize = top ? '38px' : '35px'; if (!top) P.style.cssText += ';margin-top:20px;white-space:normal;line-height:1.5'
+  e.style.cssText = top ? 'top:52px;text-align:center' : `top:${title.includes('|') ? 330 : 390}px;width:${EN ? 530 : 500}px;left:${EN ? 70 : 1360}px;text-align:start`
+  B.style.fontSize = top ? '86px' : EN ? '72px' : '84px'; P.style.fontSize = top ? '38px' : '35px'; if (!top) P.style.cssText += ';margin-top:20px;white-space:normal;line-height:1.5'
   $('caps').append(e); return { a, b, e, w: [...e.querySelectorAll('.w')] }
 })
 const card = (html, css) => { const e = document.createElement('div'); e.className = 'abs'; e.style.cssText = css; e.innerHTML = html; document.body.append(e); return e }
-const intro = card(`<img class="w" src="gmd-icon.png" style="width:250px;height:250px;margin:0 auto 34px;display:block"><div class="w en" style="font-size:170px;font-weight:700;line-height:1.1">GMD</div><div class="w" style="font-size:54px;color:#B6B6BF;margin-top:14px">منزّل وسائط غنو</div>`, 'width:1920px;top:215px;text-align:center')
-const end = card(`<img class="w" src="gmd-icon.png" style="width:170px;height:170px;margin:0 auto 22px;display:block"><div class="w" style="font-size:100px;font-weight:700;line-height:1.3">نزّله الآن، فهو حرّ</div>
-<div class="w" style="font-size:42px;color:#B6B6BF;margin-top:14px">بلا إعلانات، بلا حساب، بلا تتبُّع، برخصة <span class="en">GPL v3</span></div>
-<div class="w" style="display:flex;justify-content:center;gap:44px;margin-top:64px">${[['غنو/لينكس', 'salehgnutux.github.io/GMD'], ['أندرويد', 'salehgnutux.github.io/GMD-PHONE']].map(([a, b]) => `<div style="width:760px;padding:30px 20px;border-radius:24px;background:#16161A;border:2px solid #34343d"><div style="font-size:38px;font-weight:700;color:#F87171">${a}</div><div class="en" style="font-size:38px;margin-top:8px">${b}</div></div>`).join('')}</div>
+const intro = card(`<img class="w" src="gmd-icon.png" style="width:250px;height:250px;margin:0 auto 34px;display:block"><div class="w en" style="font-size:170px;font-weight:700;line-height:1.1">GMD</div><div class="w" style="font-size:54px;color:#B6B6BF;margin-top:14px">${EN ? 'GNU Media Downloader' : 'منزّل وسائط غنو'}</div>`, 'width:1920px;top:215px;text-align:center')
+const end = card(`<img class="w" src="gmd-icon.png" style="width:170px;height:170px;margin:0 auto 22px;display:block"><div class="w" style="font-size:100px;font-weight:700;line-height:1.3">${EN ? 'Get it now. It’s free software' : 'نزّله الآن، فهو حرّ'}</div>
+<div class="w" style="font-size:42px;color:#B6B6BF;margin-top:14px">${EN ? 'No ads, no account, no tracking, GPL v3' : 'بلا إعلانات، بلا حساب، بلا تتبُّع، برخصة <span class="en">GPL v3</span>'}</div>
+<div class="w" style="display:flex;justify-content:center;gap:44px;margin-top:64px">${[[EN ? 'GNU/Linux' : 'غنو/لينكس', 'salehgnutux.github.io/GMD'], [EN ? 'Android' : 'أندرويد', 'salehgnutux.github.io/GMD-PHONE']].map(([a, b]) => `<div style="width:760px;padding:30px 20px;border-radius:24px;background:#16161A;border:2px solid #34343d"><div style="font-size:38px;font-weight:700;color:#F87171">${a}</div><div class="en" style="font-size:38px;margin-top:8px">${b}</div></div>`).join('')}</div>
 <div class="w en" style="font-size:34px;color:#83838F;margin-top:52px">#GNUTUX</div>`, 'width:1920px;top:110px;text-align:center')
 function reveal(e, t, a, b, gap = .12) {
   const ws = e.w || (e.w = [...(e.e || e).querySelectorAll('.w')]), q = io((t - (b - .4)) / .4), el = e.e || e
